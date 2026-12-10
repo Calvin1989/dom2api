@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { safeClonePlainJson, scanSsrPayloads } from '../src/core/ssrScanner';
+
+describe('ssrScanner', () => {
+  it('safely strips circular refs, functions, and DOM nodes when cloning globals', () => {
+    const div = document.createElement('div');
+    const obj: Record<string, unknown> = {
+      title: 'SSR Title',
+      count: 42,
+      el: div,
+      fn: () => 'hello',
+    };
+    obj.self = obj;
+
+    const cloned = safeClonePlainJson(obj) as Record<string, unknown>;
+    expect(cloned).toEqual({
+      title: 'SSR Title',
+      count: 42,
+    });
+  });
+
+  it('scans Next.js, JSON-LD, and window.__INITIAL_STATE__ payloads', () => {
+    document.head.innerHTML = '';
+    document.body.innerHTML = `
+      <script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"campaign":"2026 校招内推季"}}}</script>
+      <script type="application/ld+json">{"@type":"JobPosting","title":"全栈实习生"}</script>
+    `;
+
+    const win = window as unknown as Record<string, unknown>;
+    win.__INITIAL_STATE__ = {
+      videoInfo: { bvid: 'BV1xx', viewCount: 98765 },
+      badFn: () => {},
+    };
+
+    try {
+      const payloads = scanSsrPayloads(window, document);
+      const names = payloads.map((p) => p.sourceName);
+      expect(names).toContain('script#__NEXT_DATA__');
+      expect(names).toContain('script[ld+json]#0');
+      expect(names).toContain('window.__INITIAL_STATE__');
+
+      const initItem = payloads.find((p) => p.sourceName === 'window.__INITIAL_STATE__');
+      expect(initItem?.data).toEqual({
+        videoInfo: { bvid: 'BV1xx', viewCount: 98765 },
+      });
+    } finally {
+      delete win.__INITIAL_STATE__;
+      document.body.innerHTML = '';
+    }
+  });
+});

@@ -1,0 +1,194 @@
+import {
+  extractDateWindows,
+  extractNumericCandidates,
+  isGenericValue,
+  normalizeText,
+  normalizeUrlForMatch,
+} from './normalizer';
+import { OVERLAY_ROOT_ID, type JsonLeafEntry } from './types';
+
+export interface DomHighlightMatch {
+  element: Element;
+  jsonPath: string;
+  rawValue: string | number | boolean;
+  textPreview: string;
+}
+
+export function findMatchingDomNodes(
+  root: Document | Element,
+  leaves: JsonLeafEntry[],
+  maxMatches = 120,
+  nowMs = Date.now(),
+): DomHighlightMatch[] {
+  const exactLookup = new Map<string, JsonLeafEntry>();
+  const numericLookup = new Map<number, JsonLeafEntry>();
+  const urlLookup = new Map<string, JsonLeafEntry>();
+  const timestampLeaves: JsonLeafEntry[] = [];
+
+  for (const leaf of leaves) {
+    if (!isGenericValue(leaf.normalizedValue) && leaf.normalizedValue.length >= 2) {
+      if (!exactLookup.has(leaf.normalizedValue)) {
+        exactLookup.set(leaf.normalizedValue, leaf);
+      }
+    }
+    if (leaf.numericValue !== null && !isGenericValue(leaf.normalizedValue)) {
+      const key = Math.round(leaf.numericValue * 10000) / 10000;
+      if (!numericLookup.has(key)) {
+        numericLookup.set(key, leaf);
+      }
+    }
+    if (leaf.timestampMs !== null) {
+      timestampLeaves.push(leaf);
+    }
+    if (leaf.urlClean && !urlLookup.has(leaf.urlClean)) {
+      urlLookup.set(leaf.urlClean, leaf);
+    }
+    if (leaf.urlPathname && leaf.urlPathname !== '/' && !urlLookup.has(leaf.urlPathname)) {
+      urlLookup.set(leaf.urlPathname, leaf);
+    }
+  }
+
+  if (
+    exactLookup.size === 0 &&
+    numericLookup.size === 0 &&
+    urlLookup.size === 0 &&
+    timestampLeaves.length === 0
+  ) {
+    return [];
+  }
+
+  const doc = root instanceof Document ? root : root.ownerDocument;
+  const startNode = root instanceof Document ? root.body : root;
+  if (!startNode || !doc) return [];
+
+  const results: DomHighlightMatch[] = [];
+  const seenElements = new Set<Element>();
+
+  const walker = doc.createTreeWalker(startNode, NodeFilter.SHOW_ELEMENT);
+  let current = walker.nextNode();
+
+  while (current && results.length < maxMatches) {
+    const el = current as Element;
+    const tag = el.tagName;
+
+    if (
+      el.id === OVERLAY_ROOT_ID ||
+      tag === 'SCRIPT' ||
+      tag === 'STYLE' ||
+      tag === 'NOSCRIPT' ||
+      tag === 'SVG' ||
+      tag === 'PATH'
+    ) {
+      current = walker.nextNode();
+      continue;
+    }
+
+    if (seenElements.has(el)) {
+      current = walker.nextNode();
+      continue;
+    }
+
+    let directText = '';
+    for (const child of el.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        directText += child.textContent ?? '';
+      }
+    }
+    const rawDisplay = (
+      el.childElementCount === 0 ? el.textContent ?? '' : directText
+    )
+      .replace(/\s+/g, ' ')
+      .trim();
+    const normFull = normalizeText(rawDisplay);
+
+    let matchedLeaf: JsonLeafEntry | undefined;
+    let preview = '';
+
+    if (normFull && exactLookup.has(normFull)) {
+      matchedLeaf = exactLookup.get(normFull);
+      preview = rawDisplay;
+    } else if (tag === 'IMG') {
+      const src = (el as HTMLImageElement).currentSrc || el.getAttribute('src') || '';
+      const urlInfo = normalizeUrlForMatch(src);
+      if (urlInfo) {
+        matchedLeaf = urlLookup.get(urlInfo.fullClean) ?? urlLookup.get(urlInfo.pathname);
+        preview = src;
+      }
+    } else if (tag === 'A') {
+      const href = el.getAttribute('href') || '';
+      const urlInfo = normalizeUrlForMatch(href);
+      if (urlInfo) {
+        matchedLeaf = urlLookup.get(urlInfo.fullClean) ?? urlLookup.get(urlInfo.pathname);
+        preview = href;
+      }
+    }
+
+    // Fallback: normalized numbers/currency/percentages & date/relative-time on compact leaf text
+    if (!matchedLeaf && normFull && normFull.length <= 80 && el.childElementCount === 0) {
+      if (numericLookup.size > 0 && /\d/.test(rawDisplay)) {
+        const candidates = extractNumericCandidates(rawDisplay);
+        for (const cand of candidates) {
+          if (
+            cand.kind === 'exact-num' &&
+            Math.abs(cand.value) <= 10 &&
+            !/[¥$€£,.]/.test(rawDisplay)
+          ) {
+            continue;
+          }
+          const key = Math.round(cand.value * 10000) / 10000;
+          const hit = numericLookup.get(key);
+          if (hit) {
+            matchedLeaf = hit;
+            preview = rawDisplay;
+            break;
+          }
+        }
+      }
+
+      if (!matchedLeaf && timestampLeaves.length > 0) {
+        const windows = extractDateWindows(rawDisplay, nowMs);
+        if (windows.length > 0) {
+          for (const leaf of timestampLeaves) {
+            if (leaf.timestampMs === null) continue;
+            const hit = windows.some(
+              (win) => leaf.timestampMs! >= win.startMs && leaf.timestampMs! <= win.endMs,
+            );
+            if (hit) {
+              matchedLeaf = leaf;
+              preview = rawDisplay;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    if (matchedLeaf) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        seenElements.add(el);
+        results.push({
+          element: el,
+          jsonPath: matchedLeaf.path,
+          rawValue: matchedLeaf.rawValue,
+          textPreview: preview.slice(0, 40),
+        });
+      }
+    }
+
+    current = walker.nextNode();
+  }
+
+  return results;
+}
+
+/** `$.data.list[2].salary` -> `$.data.list[*].salary` */
+export function toFieldPattern(jsonPath: string): string {
+  return jsonPath.replace(/\[\d+\]/g, '[*]');
+}
+
+/** Leaves of the same field across every array item (e.g. the whole "salary" column). */
+export function filterLeavesByField(leaves: JsonLeafEntry[], jsonPath: string): JsonLeafEntry[] {
+  const pattern = toFieldPattern(jsonPath);
+  return leaves.filter((leaf) => toFieldPattern(leaf.path) === pattern);
+}

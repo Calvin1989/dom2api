@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DOM2API 演练台 — 校招岗位看板</title>
+    <style>
+      :root {
+        --bg: #F8F9FA;
+        --surface: #FFFFFF;
+        --subtle: #F1F3F5;
+        --border: #E5E7EB;
+        --text: #111827;
+        --text-secondary: #4B5563;
+        --text-muted: #9CA3AF;
+        --accent: #2563EB;
+        --accent-soft: #EFF6FF;
+        --accent-border: #BFDBFE;
+        font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        padding: 32px 20px 64px;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .container {
+        max-width: 880px;
+        margin: 0 auto;
+      }
+
+      .guide-banner {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        background: var(--accent-soft);
+        border: 1px solid var(--accent-border);
+        border-radius: 12px;
+        padding: 12px 16px;
+        margin-bottom: 18px;
+        font-size: 13px;
+        color: #1E40AF;
+      }
+
+      .guide-banner strong {
+        font-weight: 600;
+      }
+
+      .topbar {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 14px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 18px 20px;
+        box-shadow: 0 1px 2px rgba(17, 24, 39, 0.04);
+      }
+
+      .brand-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .brand-title {
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        color: var(--text);
+      }
+
+      .ssr-pill {
+        font-size: 11.5px;
+        font-weight: 600;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: #ECFDF5;
+        color: #047857;
+        border: 1px solid #A7F3D0;
+      }
+
+      .user-line {
+        margin-top: 6px;
+        font-size: 13px;
+        color: var(--text-secondary);
+      }
+
+      .gql-strip {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-top: 14px;
+        padding: 10px 14px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        font-size: 12px;
+        color: var(--text-secondary);
+      }
+
+      .gql-tag {
+        background: var(--accent-soft);
+        color: #1D4ED8;
+        border: 1px solid var(--accent-border);
+        border-radius: 999px;
+        padding: 2px 10px;
+        font-weight: 500;
+      }
+
+      .btn {
+        background: #111827;
+        color: #FFFFFF;
+        border: 0;
+        border-radius: 8px;
+        padding: 9px 15px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 140ms ease;
+      }
+
+      .btn:hover {
+        background: #1F2937;
+      }
+
+      .trace-hint {
+        border-bottom: 1.5px dashed #93C5FD;
+        padding-bottom: 1px;
+        cursor: pointer;
+      }
+
+      .stats-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 12px;
+        margin-top: 14px;
+      }
+
+      .stat-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px 18px;
+        box-shadow: 0 1px 2px rgba(17, 24, 39, 0.04);
+      }
+
+      .stat-label {
+        font-size: 12px;
+        color: var(--text-secondary);
+      }
+
+      .stat-val {
+        margin-top: 8px;
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: var(--text);
+        display: inline-block;
+      }
+
+      .section-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 22px 2px 10px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text-secondary);
+      }
+
+      .job-list {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        overflow: hidden;
+        box-shadow: 0 1px 2px rgba(17, 24, 39, 0.04);
+      }
+
+      .state-box {
+        padding: 36px 20px;
+        text-align: center;
+        font-size: 13px;
+        color: var(--text-secondary);
+      }
+
+      .state-error {
+        color: #DC2626;
+        background: #FEF2F2;
+      }
+
+      .job-card {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 18px;
+        padding: 18px 20px;
+        border-top: 1px solid var(--border);
+      }
+
+      .job-card:first-child {
+        border-top: 0;
+      }
+
+      .job-title {
+        margin: 0;
+        font-size: 15.5px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .job-meta {
+        margin-top: 5px;
+        font-size: 13px;
+        color: var(--text-secondary);
+      }
+
+      .tags {
+        display: flex;
+        gap: 6px;
+        margin-top: 10px;
+        flex-wrap: wrap;
+      }
+
+      .tag {
+        font-size: 11.5px;
+        font-weight: 500;
+        padding: 3px 9px;
+        border-radius: 6px;
+        background: var(--subtle);
+        color: var(--text-secondary);
+      }
+
+      .job-right {
+        text-align: right;
+        flex-shrink: 0;
+      }
+
+      .salary {
+        font-size: 17px;
+        font-weight: 700;
+        color: #B45309;
+        display: inline-block;
+      }
+
+      .time {
+        margin-top: 6px;
+        font-size: 12px;
+        font-weight: 500;
+        color: #047857;
+      }
+    </style>
+  </head>
+  <body>
+    <script id="__NEXT_DATA__" type="application/json">
+      {
+        "props": {
+          "pageProps": {
+            "campaignTitle": "2026 校招内推季进行中",
+            "featuredCompaniesCount": 3
+          }
+        }
+      }
+    </script>
+
+    <div class="container">
+      <div class="guide-banner">
+        <div>
+          <strong>怎么玩：</strong>
+          ① 点浏览器右上角 <strong>DOM2API</strong> 打开侧边栏 → ② 点「选取网页元素」 → ③ 点下面带虚线的数据（如 SSR 横幅、<span class="trace-hint">GraphQL 标签</span>、<span class="trace-hint">15k-24k</span>、<span class="trace-hint">94.6%</span>）
+        </div>
+      </div>
+
+      <header class="topbar">
+        <div>
+          <div class="brand-row">
+            <div class="brand-title">校招岗位看板（本地演练页）</div>
+            <span class="ssr-pill trace-hint" id="ssr-campaign"></span>
+          </div>
+          <div class="user-line" id="user-banner">正在加载用户信息...</div>
+        </div>
+        <button class="btn" id="reload-apis" type="button">重新拉取接口 (Fetch + XHR + GraphQL)</button>
+      </header>
+
+      <div class="gql-strip" id="gql-strip">
+        <span>热门方向 (POST /graphql · GetFeaturedTags)：</span>
+      </div>
+
+      <section class="stats-grid" id="stats-grid"></section>
+
+      <div class="section-head">
+        <span>推荐岗位（GET /api/jobs）</span>
+        <span>支持 SSR · GraphQL · 慢网/报错/空状态 Mock</span>
+      </div>
+
+      <section class="job-list" id="job-list"></section>
+    </div>
+
+    <script>
+      function renderSsrBanner() {
+        const el = document.getElementById('__NEXT_DATA__');
+        if (!el) return;
+        const parsed = JSON.parse(el.textContent || '{}');
+        const campaign = parsed?.props?.pageProps?.campaignTitle || '';
+        document.getElementById('ssr-campaign').textContent = campaign;
+      }
+
+      function formatRelative(epochSec) {
+        const diffSec = Math.max(0, Math.floor(Date.now() / 1000) - epochSec);
+        if (diffSec < 120) return '刚刚';
+        if (diffSec < 3600) return `${Math.floor(diffSec / 60)}分钟前`;
+        if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}小时前`;
+        return `${Math.floor(diffSec / 86400)}天前`;
+      }
+
+      function formatK(num) {
+        return `${Math.round((num / 1000) * 10) / 10}k`;
+      }
+
+      function fetchStatsViaXhr() {
+        return new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open('GET', '/api/stats');
+          xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve(JSON.parse(xhr.responseText));
+            } else {
+              reject(new Error(`XHR stats HTTP ${xhr.status}`));
+            }
+          };
+          xhr.onerror = () => reject(new Error('XHR error'));
+          xhr.send();
+        });
+      }
+
+      async function fetchFeaturedTagsGraphql() {
+        const res = await fetch('/graphql', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            operationName: 'GetFeaturedTags',
+            variables: { limit: 3 },
+            query: 'query GetFeaturedTags($limit: Int) { featuredTags(limit: $limit) { name hot } }',
+          }),
+        });
+        if (!res.ok) throw new Error(`GraphQL HTTP ${res.status}`);
+        return res.json();
+      }
+
+      async function loadAll() {
+        const listEl = document.getElementById('job-list');
+        listEl.innerHTML = '<div class="state-box">正在拉取岗位接口（如开启了慢网 Mock 会明显看到这里停顿）...</div>';
+
+        const jobsPromise = fetch('/api/jobs').then(async (r) => {
+          if (!r.ok) {
+            throw new Error(`HTTP ${r.status}`);
+          }
+          return r.json();
+        });
+
+        const [jobsResult, userRes, stats, gqlRes] = await Promise.all([
+          jobsPromise.then(
+            (data) => ({ ok: true, data }),
+            (err) => ({ ok: false, error: err.message }),
+          ),
+          fetch('/api/user').then((r) => (r.ok ? r.json() : null)),
+          fetchStatsViaXhr().catch(() => null),
+          fetchFeaturedTagsGraphql().catch(() => null),
+        ]);
+
+        if (userRes) {
+          const yuan = (userRes.balanceCents / 100).toLocaleString('zh-CN', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          });
+          document.getElementById('user-banner').innerHTML =
+            `当前登录：<span class="trace-hint">${userRes.name}</span> · 目标岗位：<span class="trace-hint">${userRes.targetRole}</span> · 奖学金余额：<span class="trace-hint">¥${yuan}</span>`;
+        }
+
+        if (gqlRes?.data?.featuredTags) {
+          const strip = document.getElementById('gql-strip');
+          strip.innerHTML =
+            '<span>热门方向 (POST /graphql · GetFeaturedTags)：</span>' +
+            gqlRes.data.featuredTags
+              .map((tag) => `<span class="gql-tag trace-hint">${tag.name}</span>`)
+              .join('');
+        }
+
+        if (stats) {
+          document.getElementById('stats-grid').innerHTML = `
+            <div class="stat-card">
+              <div class="stat-label">活跃求职同学（XHR 数字格式化）</div>
+              <div class="stat-val trace-hint">${stats.activeStudents.toLocaleString('en-US')}</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">简历直推命中率（小数转百分比）</div>
+              <div class="stat-val trace-hint">${(stats.matchRate * 100).toFixed(1)}%</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">平均 HR 响应时长</div>
+              <div class="stat-val trace-hint">${stats.avgReplyHours} 小时</div>
+            </div>
+          `;
+        }
+
+        if (!jobsResult.ok) {
+          listEl.innerHTML = `<div class="state-box state-error">接口请求异常（${jobsResult.error}）— 已触发前端错误兜底态</div>`;
+          return;
+        }
+
+        const jobs = jobsResult.data?.data?.list ?? [];
+        if (jobs.length === 0) {
+          listEl.innerHTML = '<div class="state-box">暂无匹配的岗位数据（当前为空数组 [] 空状态）</div>';
+          return;
+        }
+
+        listEl.innerHTML = jobs
+          .map(
+            (job) => `
+          <article class="job-card">
+            <div>
+              <h2 class="job-title">${job.title}</h2>
+              <div class="job-meta">${job.company} · ${job.city} · ${job.degree}</div>
+              <div class="tags">
+                ${job.tags.map((t) => `<span class="tag">${t}</span>`).join('')}
+              </div>
+            </div>
+            <div class="job-right">
+              <div class="salary trace-hint">${formatK(job.salaryMin)}-${formatK(job.salaryMax)}</div>
+              <div class="time"><span class="trace-hint">${formatRelative(job.publishedAt)}</span></div>
+            </div>
+          </article>
+        `,
+          )
+          .join('');
+      }
+
+      document.getElementById('reload-apis').addEventListener('click', () => {
+        void loadAll();
+      });
+
+      renderSsrBanner();
+      void loadAll();
+    </script>
+  </body>
+</html>

@@ -9,24 +9,18 @@
 *Plus reverse `API → DOM` highlighting, TypeScript interface inference, and origin-scoped in-place Mocking.*
 
 <p>
-  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
-</p>
-
-<p>
-  <img src="https://img.shields.io/badge/Chrome-Manifest%20V3-2563EB?style=flat-square&logo=googlechrome&logoColor=white" alt="Chrome Manifest V3" />
-  <a href="https://github.com/Calvin1989/dom2api/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/release-v1.0.0-059669?style=flat-square" alt="Release v1.0.0" /></a>
-  <img src="https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react&logoColor=white" alt="React 19" />
-  <img src="https://img.shields.io/badge/Vitest-40%20passing-6E9F18?style=flat-square&logo=vitest&logoColor=white" alt="Vitest 40 passing" />
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-4B5563?style=flat-square" alt="MIT License" /></a>
-</p>
-
-<p>
-  <a href="#why-dom2api">Why DOM2API?</a> ·
+  <strong><a href="#quick-start">Quick Start</a></strong> ·
   <a href="#features">Features</a> ·
   <a href="#architecture">Architecture</a> ·
-  <a href="#quick-start">Quick Start</a> ·
-  <a href="#permissions--privacy">Privacy</a>
+  <a href="#permissions--privacy">Privacy</a> ·
+  <a href="./README.zh-CN.md">中文</a>
+</p>
+
+<p>
+  <a href="https://github.com/Calvin1989/dom2api/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Calvin1989/dom2api/ci.yml?branch=main&label=tests" alt="tests" /></a>
+  <a href="https://github.com/Calvin1989/dom2api/releases"><img src="https://img.shields.io/github/v/tag/Calvin1989/dom2api?label=version&color=2563EB" alt="version" /></a>
+  <img src="https://img.shields.io/badge/chrome-Manifest%20V3-4285F4" alt="Chrome Manifest V3" />
+  <a href="./LICENSE"><img src="https://img.shields.io/github/license/Calvin1989/dom2api" alt="MIT License" /></a>
 </p>
 
 </div>

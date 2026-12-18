@@ -35,10 +35,10 @@
 
 ## Features
 
-- **Page → API & Direct Value Search**: Pick any element (`Alt+Shift+D`, hold `Shift` for continuous pick)—including nodes inside **Open Shadow DOM**—or type a value/ID directly for `<canvas>` charts and tooltips. Pinpoints `fetch`, `XHR` (including HTTP `4xx`/`5xx` HTML & `status: 0` network errors), `GraphQL` (`operationName`), and SSR payloads (`__NEXT_DATA__`, Next.js App Router `__next_f` RSC flight chunks, `__NUXT_DATA__`, `__remixContext`, `__INITIAL_STATE__`, `window.__pinia` (Vue 3 Pinia), and `<script data-target="*.embeddedData">`).
-- **API → Page Reverse Highlighting**: Highlight every DOM node (and Open Shadow DOM node) fed by an endpoint or single field (`[*]` matches all rows in a list).
+- **Page → API & Direct Value Search**: Pick any element (`Alt+Shift+D`, hold `Shift` for continuous pick)—including nodes inside **Open Shadow DOM** and **same-origin `<iframe>` frames**—or type a value/ID directly for `<canvas>` charts and tooltips. Pinpoints `fetch`, `XHR` (including HTTP `4xx`/`5xx` HTML & `status: 0` network errors), `GraphQL` (`operationName`), **`SSE` (`text/event-stream` & `EventSource`, extracting OpenAI/Anthropic/Gemini/generic `$.text` streams)**, and SSR payloads (`__NEXT_DATA__`, Next.js App Router `__next_f` RSC flight chunks, `__NUXT_DATA__`, `__remixContext`, `__INITIAL_STATE__`, `window.__pinia` (Vue 3 Pinia), and `<script data-target="*.embeddedData">`).
+- **API → Page Reverse Highlighting**: Highlight every DOM node (across Open Shadow DOM and same-origin `<iframe>` documents) fed by an endpoint or single field (`[*]` matches all rows in a list).
 - **JSON Tree, Business Errors & Redacted Code Export**: Interactive JSON explorer with HTTP-200 business error detection, inferred TypeScript `interface` export, and noise-stripped `cURL` / `fetch` / `Python requests` with sensitive auth headers (`Authorization`, `X-API-Key`, etc.) **redacted as `<REDACTED>` by default** (explicit opt-in to reveal plaintext).
-- **Origin-Scoped In-Place Mock**: Patch a field (supports `[*]`), rewrite the whole response, inject pre-send latency / status (`200–599`), or bypass the network completely for `fetch` & `XHR`, with global pause and an amber badge reminder.
+- **Origin-Scoped In-Place Mock & Test Code Export**: Patch a field (supports `[*]`), rewrite the whole response, inject pre-send latency / status (`200–599`), or bypass the network completely for `fetch` & `XHR` (with global pause and an amber badge reminder), and **export rules in 1 click as typed MSW v2 (`http.*`) or Playwright (`page.route()`) handlers**.
 - **Bilingual UI (`EN` / `中文`)**: Native Chrome `_locales` manifest localization plus a 1-click language toggle in the Side Panel toolbar.
 
 | On Page (DOM) | Raw JSON | How DOM2API Matches It |
@@ -78,17 +78,17 @@
 
 ## Benchmarks & Verification
 
-- **Unit Tests & Coverage (`pnpm test:coverage`)**: **60 tests across 11 suites** (`87.12%` line coverage, `95.55%` function coverage across `src/core/`).
+- **Unit Tests & Coverage (`pnpm test:coverage`)**: **69 tests across 13 suites** (`88.2%` line coverage, `96.15%` function coverage across `src/core/`).
 - **Matching Accuracy Benchmark (`pnpm eval`)**: Evaluated on **52 labeled real-world style cases** (47 positive across real-site categories + 5 negative static/prose controls):
   - **Top-1 Accuracy**: `47/47 (100.0%)` · **Top-3 Accuracy**: `47/47 (100.0%)` · **MRR**: `1.0000`
   - **Negative Control False Positives**: `0/5`
-  - **Lookup Latency**: `0.28ms` avg (`0.77ms` p95)
-- **Real-Browser Extension E2E (`pnpm test:e2e`)**: **12 Playwright tests** loading the built `.output/chrome-mv3` extension against `demo/server.mjs` (covering `fetch`/`XHR`/`GraphQL`/`SSR` capture, `Shift+Click` picking, Shadow DOM overlays, `[*]` & `bypassNetwork` mocks, HTTP 502/network `ERR` capture, XHR reuse safety, payload validation, auth redaction, Open Shadow DOM, and EN/ZH switching).
+  - **Lookup Latency**: `0.26ms` avg (`0.96ms` p95)
+- **Real-Browser Extension E2E (`pnpm test:e2e`)**: **15 Playwright tests** loading the built `.output/chrome-mv3` extension against `demo/server.mjs` (covering `fetch`/`XHR`/`GraphQL`/`SSE`/`SSR`/`iframe` capture, `Shift+Click` picking, Shadow DOM & cross-frame overlays, `[*]` & `bypassNetwork` mocks, MSW/Playwright export, HTTP 502/network `ERR` capture, XHR reuse safety, payload validation, auth redaction, Open Shadow DOM, and EN/ZH switching).
 
 ### Known Capture Boundaries
 
-- **Supported**: Same-document `window.fetch`, `XMLHttpRequest`, GraphQL (`operationName` + batched ops), SSR/RSC hydration payloads, and **Open Shadow DOM**.
-- **Not Supported**: Cross-origin `<iframe>` trees, Closed Shadow DOM, `WebSocket`, and `text/event-stream` (`SSE`) streams.
+- **Supported**: Same-document & **same-origin `<iframe>`** `window.fetch`, `XMLHttpRequest`, GraphQL (`operationName` + batched ops), **`SSE` (`text/event-stream` & `EventSource`)**, SSR/RSC/Pinia hydration payloads, and **Open Shadow DOM**.
+- **Not Supported**: Cross-origin `<iframe>` trees, Closed Shadow DOM, and `WebSocket`.
 
 ---
 
@@ -129,7 +129,7 @@ pnpm typecheck      # tsc --noEmit
 pnpm test:coverage  # Vitest unit suites + V8 coverage thresholds
 pnpm eval           # Matching accuracy benchmark (Top-1 / Top-3 / MRR)
 pnpm build          # Production Chrome MV3 bundle -> .output/chrome-mv3
-pnpm test:e2e       # Playwright real-browser MV3 extension E2E (12 tests)
+pnpm test:e2e       # Playwright real-browser MV3 extension E2E (15 tests)
 pnpm zip            # Release archive -> .output/dom2api-*-chrome.zip
 ```
 

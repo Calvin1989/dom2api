@@ -35,10 +35,10 @@
 
 ## 核心功能
 
-- **页面 → 接口溯源 & 按值直查**：选取网页元素（`Alt+Shift+D`，按住 `Shift` 连续拾取）——支持穿透 **Open Shadow DOM**——或直接在顶部输入数值/ID（适合 Canvas 图表、Tooltip）。可定位 `fetch`、`XHR`（含 HTTP `4xx`/`5xx` 非 JSON 错误页与 `status: 0` 网络异常）、`GraphQL`（`operationName`）及首屏 SSR 数据（`__NEXT_DATA__`、Next.js App Router `__next_f` RSC、`__NUXT_DATA__`、`__remixContext`、`__INITIAL_STATE__`、`window.__pinia` 以及 `<script data-target="*.embeddedData">`）。
-- **接口 → 页面反向标出**：一键在网页（含 Open Shadow DOM）上框出整个接口或单个字段渲染的全部节点（数组按 `[*]` 泛化，一次标出列表全部行）。
+- **页面 → 接口溯源 & 按值直查**：选取网页元素（`Alt+Shift+D`，按住 `Shift` 连续拾取）——支持穿透 **Open Shadow DOM** 与 **同源 `<iframe>` 子页面**——或直接在顶部输入数值/ID（适合 Canvas 图表、Tooltip）。可定位 `fetch`、`XHR`（含 HTTP `4xx`/`5xx` 非 JSON 错误页与 `status: 0` 网络异常）、`GraphQL`（`operationName`）、**`SSE` 流式响应（`text/event-stream` 与 `EventSource`，自动提取 OpenAI/Anthropic/Gemini/通用增量拼接为 `$.text`）**及首屏 SSR 数据（`__NEXT_DATA__`、Next.js App Router `__next_f` RSC、`__NUXT_DATA__`、`__remixContext`、`__INITIAL_STATE__`、`window.__pinia` 以及 `<script data-target="*.embeddedData">`）。
+- **接口 → 页面反向标出**：一键在网页（含 Open Shadow DOM 与同源 `<iframe>`）上框出整个接口或单个字段渲染的全部节点（数组按 `[*]` 泛化，一次标出列表全部行）。
 - **字段树、假 200 识别与默认脱敏导出**：可点击的 JSON 树；自动标记 HTTP 200 里的业务失败码；生成 TypeScript `interface` 及去除浏览器噪音头的 `cURL` / `fetch` / `Python requests`，其中 `Authorization`、`X-API-Key` 等认证头默认脱敏为 `<REDACTED>`（需显式勾选才导出明文）。
-- **站点隔离原地 Mock**：支持改字段（含 `[*]` 批量改列表）、改整包响应、发包前延迟/状态码覆盖（`200–599`）以及 `fetch`/`XHR` 离线旁路直返，配套总开关与琥珀色角标防忘关。
+- **站点隔离原地 Mock & 测试代码导出**：支持改字段（含 `[*]` 批量改列表）、改整包响应、发包前延迟/状态码覆盖（`200–599`）以及 `fetch`/`XHR` 离线旁路直返（配套总开关与琥珀色角标防忘关），并支持**一键将 Mock 规则导出为 MSW v2（`http.*`）或 Playwright（`page.route()`）测试代码**。
 - **原生中英双语（`EN` / `中文`）**：配置 Chrome `_locales` 多语言清单并在侧边栏右上角支持一键实时切换。
 
 | 页面渲染 | 接口原值 | 自动归一化策略 |
@@ -78,17 +78,17 @@
 
 ## 基准评测与测试验证
 
-- **单元测试与覆盖率（`pnpm test:coverage`）**：**11 个测试文件共 60 条用例**全部通过，`src/core/` 行覆盖率 **87.12%**、函数覆盖率 **95.55%**。
+- **单元测试与覆盖率（`pnpm test:coverage`）**：**13 个测试文件共 69 条用例**全部通过，`src/core/` 行覆盖率 **88.2%**、函数覆盖率 **96.15%**。
 - **匹配准确率评测基准（`pnpm eval`）**：在 **52 条真实场景脱敏样本**（覆盖真实站点正样本 47 条 + 静态/正文误匹配负对照 5 条）上实测：
   - **Top-1 准确率**：`47/47 (100.0%)` · **Top-3 准确率**：`47/47 (100.0%)` · **MRR**：`1.0000`
   - **负样本误报**：`0/5`
-  - **平均查询延迟**：`0.28ms`（P95 `0.77ms`）
-- **Playwright 真实扩展 E2E（`pnpm test:e2e`）**：**12 条端到端用例**直接在 Chromium 中加载 `.output/chrome-mv3` 运行（覆盖首屏抓包、格式化拾取、`Shift+点击`、Shadow DOM 穿透与高亮、`[*]` 与离线 `bypassNetwork` Mock、502/网络 `ERR` 捕获、XHR 实例复用安全、畸形桥接消息校验、敏感头脱敏以及中英双语切换）。
+  - **平均查询延迟**：`0.26ms`（P95 `0.96ms`）
+- **Playwright 真实扩展 E2E（`pnpm test:e2e`）**：**15 条端到端用例**直接在 Chromium 中加载 `.output/chrome-mv3` 运行（覆盖首屏抓包、格式化拾取、`Shift+点击`、Shadow DOM 与同源 `<iframe>` 穿透/高亮、`[*]` 与离线 `bypassNetwork` Mock、MSW/Playwright Mock 导出、SSE 流式溯源、502/网络 `ERR` 捕获、XHR 实例复用安全、畸形桥接消息校验、敏感头脱敏以及中英双语切换）。
 
 ### 当前支持边界
 
-- **支持**：同文档 `window.fetch`、`XMLHttpRequest`、GraphQL（含批量操作）、SSR/RSC 水合数据、**Open Shadow DOM**。
-- **暂不支持**：跨域 `<iframe>`、Closed Shadow DOM、`WebSocket` 以及 `text/event-stream`（`SSE`）流式推送。
+- **支持**：同文档及**同源 `<iframe>`** `window.fetch`、`XMLHttpRequest`、GraphQL（含批量操作）、**`SSE`（`text/event-stream` 与 `EventSource`）**、SSR/RSC/Pinia 水合数据、**Open Shadow DOM**。
+- **暂不支持**：跨域 `<iframe>`、Closed Shadow DOM 与 `WebSocket`。
 
 ---
 
@@ -129,7 +129,7 @@ pnpm typecheck      # tsc --noEmit 类型检查
 pnpm test:coverage  # 运行 Vitest 单元测试与覆盖率门槛检查
 pnpm eval           # 运行匹配准确率基准评测（Top-1 / Top-3 / MRR）
 pnpm build          # 构建 Chrome MV3 产物到 .output/chrome-mv3
-pnpm test:e2e       # 运行 Playwright 真实扩展 E2E（12 tests）
+pnpm test:e2e       # 运行 Playwright 真实扩展 E2E（15 tests）
 pnpm zip            # 打包发行压缩包到 .output/dom2api-*-chrome.zip
 ```
 

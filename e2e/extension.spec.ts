@@ -368,4 +368,28 @@ test.describe('DOM2API Chrome Extension E2E', () => {
     await panelPage.getByRole('button', { name: '切换界面语言' }).click();
     await expect(panelPage.getByRole('tab', { name: 'Trace' })).toBeVisible();
   });
+
+  test('13. exports configured Mock rules as MSW v2 and Playwright page.route() test code', async () => {
+    const { panelPage } = await openDemoAndPanel(context, sw, extensionId);
+
+    await panelPage.getByRole('tab', { name: /Mock/ }).click();
+    await panelPage.getByRole('button', { name: '新建' }).click();
+    await panelPage.getByLabel(/匹配请求/).fill('/api/jobs');
+    await panelPage.getByLabel(/字段路径/).fill('$.data.list[*].salary');
+    await panelPage.getByLabel('替换为').fill('"99k"');
+    await panelPage.getByRole('button', { name: '保存规则' }).click();
+
+    await panelPage.getByRole('button', { name: '导出 MSW / PW' }).click();
+    const dialog = panelPage.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("from 'msw'");
+    await expect(dialog).toContainText('patchJsonPath');
+    await expect(dialog).toContainText('$.data.list[*].salary');
+    await expect(dialog).toContainText('"99k"');
+
+    await dialog.getByRole('tab', { name: 'Playwright' }).click();
+    await expect(dialog).toContainText('applyDom2ApiMocks');
+    await expect(dialog).toContainText('page.route');
+    await expect(dialog).toContainText('route.fulfill');
+  });
 });

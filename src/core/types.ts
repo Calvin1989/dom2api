@@ -84,6 +84,8 @@ export interface ElementSnapshot {
   href: string;
   inputValue: string;
   ariaLabel: string;
+  datetime?: string;
+  shadowText?: string;
   manual?: boolean;
 }
 

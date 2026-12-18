@@ -287,4 +287,60 @@ describe('ApiIndex.traceValue', () => {
     index.addRecord(makeRecord('ok-2', '/api/ok2', { title: '第二条' }, 3));
     expect(index.getRecords().map((r) => r.id)).toEqual(['ok-2', 'ok-1']);
   });
+
+  it('matches rounded shorthand counts, media durations, and datetime/shadowText attributes', () => {
+    const index = new ApiIndex(10);
+    index.addRecord(
+      makeRecord('feed', '/api/feed', {
+        videos: [
+          { title: 'Video A', views: 338412, durationSec: 549, publishedAt: '2026-12-17T23:17:28Z' },
+          { title: 'Video B', views: 12347, durationSec: 3912, publishedAt: '2026-11-05T16:01:55Z' },
+        ],
+      }),
+    );
+
+    const wanHit = index.traceElement(
+      makeSnapshot({ ownText: '33.8万', contextText: 'Video A 33.8万' }),
+    );
+    expect(wanHit[0]?.jsonPath).toBe('$.videos[0].views');
+
+    const durHit = index.traceElement(makeSnapshot({ ownText: '1:05:12' }));
+    expect(durHit[0]?.jsonPath).toBe('$.videos[1].durationSec');
+
+    const dtHit = index.traceElement(
+      makeSnapshot({
+        tagName: 'RELATIVE-TIME',
+        ownText: 'Dec 17, 2026',
+        shadowText: 'yesterday',
+        datetime: '2026-12-17T23:17:28Z',
+      }),
+    );
+    expect(dtHit[0]?.jsonPath).toBe('$.videos[0].publishedAt');
+  });
+
+  it('prefers exact headline match over sibling uri when clicking an <a> with both title and href', () => {
+    const index = new ApiIndex(10);
+    index.addRecord(
+      makeRecord('bili', '/api/feed', {
+        item: [
+          {
+            uri: 'https://www.bilibili.com/video/BV1ftUPzJEh1',
+            title: '做好人并不容易，坚守底线，不收一分钱这是基本原则',
+          },
+        ],
+      }),
+    );
+
+    const hits = index.traceElement(
+      makeSnapshot({
+        tagName: 'A',
+        ownText: '做好人并不容易，坚守底线，不收一分钱这是基本原则',
+        textContent: '做好人并不容易，坚守底线，不收一分钱这是基本原则',
+        contextText: '做好人并不容易，坚守底线，不收一分钱这是基本原则',
+        href: 'https://www.bilibili.com/video/BV1ftUPzJEh1',
+      }),
+    );
+    expect(hits[0]?.jsonPath).toBe('$.item[0].title');
+    expect(hits[0]?.confidence).toBe('exact');
+  });
 });

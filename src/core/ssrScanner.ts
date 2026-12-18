@@ -184,6 +184,37 @@ export function scanSsrPayloads(win: Window, doc: Document): SsrPayloadItem[] {
     // Ignore querySelectorAll issues
   }
 
+  // 2b. Embedded React app / partial JSON blocks (e.g. GitHub react-app.embeddedData)
+  try {
+    const embeddedScripts = doc.querySelectorAll(
+      'script[type="application/json"][data-target$=".embeddedData"]',
+    );
+    const targetCounts = new Map<string, number>();
+    let scanned = 0;
+    for (const el of embeddedScripts) {
+      if (scanned >= 12) break;
+      scanned++;
+      try {
+        const raw = el.textContent?.trim();
+        if (!raw || raw.length < 20 || raw.length > MAX_SERIALIZED_BYTES) continue;
+        const parsed: unknown = JSON.parse(raw);
+        if (!isNonEmptyContainer(parsed)) continue;
+        const target = el.getAttribute('data-target') || 'embeddedData';
+        const seenIdx = targetCounts.get(target) ?? 0;
+        targetCounts.set(target, seenIdx + 1);
+        const sourceName =
+          seenIdx === 0
+            ? `script[data-target="${target}"]`
+            : `script[data-target="${target}"]#${seenIdx}`;
+        results.push({ sourceName, data: parsed });
+      } catch {
+        // Ignore malformed embedded JSON script
+      }
+    }
+  } catch {
+    // Ignore querySelectorAll issues
+  }
+
   // 3. Well-known window hydration globals
   const globalKeys = [
     '__INITIAL_STATE__',
@@ -192,6 +223,7 @@ export function scanSsrPayloads(win: Window, doc: Document): SsrPayloadItem[] {
     '__PRELOADED_STATE__',
     '__remixContext',
     '__reactRouterContext',
+    '__pinia',
   ];
 
   const winRecord = win as unknown as Record<string, unknown>;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   extractDateWindows,
+  extractDurationSeconds,
   extractNumericCandidates,
   normalizeText,
   normalizeUrlForMatch,
@@ -58,5 +59,48 @@ describe('normalizer', () => {
       '15k-25k',
       '本科',
     ]);
+  });
+
+  it('extracts rounded shorthand ranges, durations, English dates, and suppresses prose/date false numbers', () => {
+    const roundedK = extractNumericCandidates('12k');
+    expect(roundedK[0]).toMatchObject({
+      kind: 'scaled',
+      value: 12000,
+      rangeMin: 11500,
+      rangeMax: 12999,
+    });
+
+    const wan = extractNumericCandidates('33.8万');
+    expect(wan[0]).toMatchObject({
+      kind: 'scaled',
+      value: 338000,
+      rangeMin: 337500,
+      rangeMax: 338999,
+    });
+
+    expect(extractDurationSeconds('09:09')).toEqual([{ value: 549, kind: 'duration', label: '09:09' }]);
+    expect(extractDurationSeconds('1:05:12')).toEqual([{ value: 3912, kind: 'duration', label: '1:05:12' }]);
+    expect(extractDurationSeconds('· 昨天 11:00')).toEqual([]);
+
+    expect(extractNumericCandidates('09:09')).toEqual([{ value: 549, kind: 'duration', label: '09:09' }]);
+    expect(extractNumericCandidates('· 2天前')).toEqual([]);
+    expect(extractNumericCandidates('学校被强拆11天后执法部门撤销“拆除决定”')).toEqual([]);
+
+    const now = Date.UTC(2026, 11, 18, 12, 0, 0);
+    const yesterdayWin = extractDateWindows('yesterday', now);
+    expect(Date.UTC(2026, 11, 17, 23, 17, 28)).toBeGreaterThanOrEqual(yesterdayWin[0]!.startMs);
+    expect(Date.UTC(2026, 11, 17, 23, 17, 28)).toBeLessThanOrEqual(yesterdayWin[0]!.endMs);
+
+    const enMonthWin = extractDateWindows('Dec 16, 2026', now);
+    expect(Date.UTC(2026, 11, 16, 15, 0, 0)).toBeGreaterThanOrEqual(enMonthWin[0]!.startMs);
+    expect(Date.UTC(2026, 11, 16, 15, 0, 0)).toBeLessThanOrEqual(enMonthWin[0]!.endMs);
+
+    const lastMonthWin = extractDateWindows('last month', now);
+    expect(Date.UTC(2026, 10, 5, 16, 1, 55)).toBeGreaterThanOrEqual(lastMonthWin[0]!.startMs);
+    expect(Date.UTC(2026, 10, 5, 16, 1, 55)).toBeLessThanOrEqual(lastMonthWin[0]!.endMs);
+
+    const lastYearWin = extractDateWindows('last year', now);
+    expect(Date.UTC(2025, 7, 28, 22, 33, 12)).toBeGreaterThanOrEqual(lastYearWin[0]!.startMs);
+    expect(Date.UTC(2025, 7, 28, 22, 33, 12)).toBeLessThanOrEqual(lastYearWin[0]!.endMs);
   });
 });

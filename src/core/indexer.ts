@@ -200,6 +200,7 @@ export class ApiIndex {
   private recordMap = new Map<string, CapturedApiRecord>();
   private leavesByApi = new Map<string, JsonLeafEntry[]>();
   private timestampLeavesByApi = new Map<string, JsonLeafEntry[]>();
+  private numericLeavesByApi = new Map<string, JsonLeafEntry[]>();
   private exactMap = new Map<string, JsonLeafEntry[]>();
   private numericMap = new Map<number, JsonLeafEntry[]>();
   private urlMap = new Map<string, JsonLeafEntry[]>();
@@ -225,10 +226,16 @@ export class ApiIndex {
     const leaves = flattenJson(record.id, record.responseData);
     this.leavesByApi.set(record.id, leaves);
     const tsLeaves: JsonLeafEntry[] = [];
+    const numLeaves: JsonLeafEntry[] = [];
 
     for (const leaf of leaves) {
       if (leaf.normalizedValue) pushTo(this.exactMap, leaf.normalizedValue, leaf);
-      if (leaf.numericValue !== null) pushTo(this.numericMap, numericKey(leaf.numericValue), leaf);
+      if (leaf.numericValue !== null) {
+        pushTo(this.numericMap, numericKey(leaf.numericValue), leaf);
+        if (!isGenericValue(leaf.normalizedValue)) {
+          numLeaves.push(leaf);
+        }
+      }
       if (leaf.urlClean) pushTo(this.urlMap, leaf.urlClean, leaf);
       if (leaf.urlPathname && leaf.urlPathname !== leaf.urlClean) {
         pushTo(this.urlMap, leaf.urlPathname, leaf);
@@ -240,6 +247,9 @@ export class ApiIndex {
     if (tsLeaves.length > 0) {
       this.timestampLeavesByApi.set(record.id, tsLeaves);
     }
+    if (numLeaves.length > 0) {
+      this.numericLeavesByApi.set(record.id, numLeaves);
+    }
   }
 
   /** Cost is proportional to the removed record's own leaves, not the whole index. */
@@ -249,6 +259,7 @@ export class ApiIndex {
     const leaves = this.leavesByApi.get(apiId) ?? [];
     this.leavesByApi.delete(apiId);
     this.timestampLeavesByApi.delete(apiId);
+    this.numericLeavesByApi.delete(apiId);
 
     const exactKeys = new Set<string>();
     const numericKeys = new Set<number>();
@@ -275,6 +286,7 @@ export class ApiIndex {
     this.recordMap.clear();
     this.leavesByApi.clear();
     this.timestampLeavesByApi.clear();
+    this.numericLeavesByApi.clear();
     this.exactMap.clear();
     this.numericMap.clear();
     this.urlMap.clear();
@@ -302,6 +314,11 @@ export class ApiIndex {
       recencyOrder.set(rec.id, totalApis > 1 ? idx / (totalApis - 1) : 1);
     });
     const normContext = normalizeText(snapshot.contextText ?? '');
+    const selfNormSet = new Set<string>(
+      [snapshot.ownText, snapshot.shadowText ?? '', snapshot.textContent]
+        .map((s) => normalizeText(s))
+        .filter(Boolean),
+    );
 
     const recordCandidate = (
       leaf: JsonLeafEntry,
@@ -318,7 +335,7 @@ export class ApiIndex {
         if (leaf.siblingNormValues) {
           for (const valNorm of leaf.siblingNormValues) {
             if (contextHits >= 3) break;
-            if (valNorm === leaf.normalizedValue) continue;
+            if (valNorm === leaf.normalizedValue || selfNormSet.has(valNorm)) continue;
             if (normContext.includes(valNorm)) {
               contextHits++;
             }
@@ -328,7 +345,12 @@ export class ApiIndex {
             if (contextHits >= 3) break;
             if (val === null || val === leaf.rawValue) continue;
             const valNorm = normalizeText(String(val));
-            if (!isGenericValue(valNorm) && valNorm.length >= 2 && normContext.includes(valNorm)) {
+            if (
+              !isGenericValue(valNorm) &&
+              valNorm.length >= 2 &&
+              !selfNormSet.has(valNorm) &&
+              normContext.includes(valNorm)
+            ) {
               contextHits++;
             }
           }
@@ -372,6 +394,7 @@ export class ApiIndex {
 
     const rawSources: Array<{ text: string; weight: number; label: string }> = [
       { text: snapshot.ownText, weight: 0, label: '文字' },
+      { text: snapshot.shadowText ?? '', weight: 0, label: '元素文字' },
       { text: snapshot.textContent, weight: -2, label: '元素内的文字' },
       { text: snapshot.inputValue, weight: 0, label: '输入框的值' },
       { text: snapshot.ariaLabel, weight: -3, label: 'aria-label / title' },
@@ -383,6 +406,25 @@ export class ApiIndex {
       if (!norm || seenNormSources.has(norm)) continue;
       seenNormSources.add(norm);
       textSources.push(item);
+    }
+
+    // 0. Exact / ISO datetime attribute on <time>, <relative-time>, <local-time>
+    const dtAttr = snapshot.datetime?.trim();
+    if (dtAttr) {
+      const dtNorm = normalizeText(dtAttr);
+      for (const leaf of this.exactMap.get(dtNorm) ?? []) {
+        recordCandidate(leaf, 'exact', 98, dtAttr, 'datetime 属性与字段完全一致');
+      }
+      const dtMs = parseBackendTimestamp(dtAttr);
+      if (dtMs !== null) {
+        for (const tsLeaves of this.timestampLeavesByApi.values()) {
+          for (const leaf of tsLeaves) {
+            if (leaf.timestampMs !== null && Math.abs(leaf.timestampMs - dtMs) <= 60_000) {
+              recordCandidate(leaf, 'date', 96, dtAttr, 'datetime 属性与时间值 {raw} 精确一致');
+            }
+          }
+        }
+      }
     }
 
     // 1. URL matching (imgSrc / href)
@@ -420,19 +462,47 @@ export class ApiIndex {
         );
       }
 
-      // 2b. Numeric / currency / percentage / shorthand match
+      // 2b. Numeric / currency / percentage / shorthand / duration match
       const numCandidates = extractNumericCandidates(src.text);
       for (const cand of numCandidates) {
         const key = numericKey(cand.value);
         const hits = this.numericMap.get(key) ?? [];
         for (const leaf of hits) {
           const isCents = cand.kind === 'cents';
-          const base = isCents ? 78 : cand.kind === 'exact-num' ? 90 : 88;
+          const isDuration = cand.kind === 'duration';
+          const base = isCents ? 78 : isDuration ? 89 : cand.kind === 'exact-num' ? 90 : 88;
           const conf: MatchConfidence = isCents ? 'cents' : 'number';
           const reason = isCents
             ? `“${src.text.trim().slice(0, 24)}” 按“分”换算等于 {raw}`
-            : `“${cand.label.replace(/ \(ratio\)$/, '')}” 换算后等于 {raw}`;
+            : isDuration
+              ? `时长 “${cand.label}” 换算为 {raw} 秒`
+              : `“${cand.label.replace(/ \(ratio\)$/, '')}” 换算后等于 {raw}`;
           recordCandidate(leaf, conf, base + src.weight, src.text.trim(), reason);
+        }
+
+        if (
+          cand.kind === 'scaled' &&
+          hits.length === 0 &&
+          cand.rangeMin !== undefined &&
+          cand.rangeMax !== undefined
+        ) {
+          for (const numLeaves of this.numericLeavesByApi.values()) {
+            for (const leaf of numLeaves) {
+              if (
+                leaf.numericValue !== null &&
+                leaf.numericValue >= cand.rangeMin &&
+                leaf.numericValue <= cand.rangeMax
+              ) {
+                recordCandidate(
+                  leaf,
+                  'number',
+                  81 + src.weight,
+                  src.text.trim(),
+                  `“${cand.label}” 近似换算匹配到 {raw}`,
+                );
+              }
+            }
+          }
         }
       }
 

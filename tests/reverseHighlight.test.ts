@@ -83,6 +83,25 @@ describe('reverseHighlight', () => {
     expect(matches[0]?.element.id).toBe('inside-shadow');
     expect(matches[0]?.jsonPath).toBe('$.targetRole');
   });
+
+  it('highlights rounded shorthand numbers and <relative-time datetime="..."> elements', () => {
+    const leaves = flattenJson('api-real', {
+      viewCount: 338412,
+      updatedAt: '2026-12-16T23:17:28.000Z',
+    });
+
+    document.body.innerHTML = `
+      <div>
+        <span id="views">33.8万</span>
+        <relative-time id="rt" datetime="2026-12-16T23:17:28.000Z">Dec 16, 2026</relative-time>
+      </div>
+    `;
+
+    const matches = findMatchingDomNodes(document, leaves);
+    const ids = matches.map((m) => m.element.id);
+    expect(ids).toContain('views');
+    expect(ids).toContain('rt');
+  });
 });
 
 describe('filterLeavesByField', () => {

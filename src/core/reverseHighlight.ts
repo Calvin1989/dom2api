@@ -4,6 +4,7 @@ import {
   isGenericValue,
   normalizeText,
   normalizeUrlForMatch,
+  parseBackendTimestamp,
 } from './normalizer';
 import { OVERLAY_ROOT_ID, type JsonLeafEntry } from './types';
 
@@ -22,6 +23,7 @@ export function findMatchingDomNodes(
 ): DomHighlightMatch[] {
   const exactLookup = new Map<string, JsonLeafEntry>();
   const numericLookup = new Map<number, JsonLeafEntry>();
+  const numericLeaves: JsonLeafEntry[] = [];
   const urlLookup = new Map<string, JsonLeafEntry>();
   const timestampLeaves: JsonLeafEntry[] = [];
 
@@ -36,6 +38,7 @@ export function findMatchingDomNodes(
       if (!numericLookup.has(key)) {
         numericLookup.set(key, leaf);
       }
+      numericLeaves.push(leaf);
     }
     if (leaf.timestampMs !== null) {
       timestampLeaves.push(leaf);
@@ -92,27 +95,47 @@ export function findMatchingDomNodes(
             directText += child.textContent ?? '';
           }
         }
-        const rawDisplay = (
-          el.childElementCount === 0 ? el.textContent ?? '' : directText
-        )
-          .replace(/\s+/g, ' ')
-          .trim();
+        const rawTextBase =
+          el.childElementCount === 0
+            ? el.textContent ||
+              (el.shadowRoot && el.shadowRoot.childElementCount === 0
+                ? el.shadowRoot.textContent || ''
+                : '')
+            : directText;
+        const rawDisplay = rawTextBase.replace(/\s+/g, ' ').trim();
         const normFull = normalizeText(rawDisplay);
 
         let matchedLeaf: JsonLeafEntry | undefined;
         let preview = '';
 
-        if (normFull && exactLookup.has(normFull)) {
+        const dtAttr =
+          tag === 'TIME' || tag === 'RELATIVE-TIME' || tag === 'LOCAL-TIME'
+            ? el.getAttribute('datetime')?.trim()
+            : undefined;
+
+        if (dtAttr && timestampLeaves.length > 0) {
+          const dtMs = parseBackendTimestamp(dtAttr);
+          if (dtMs !== null) {
+            matchedLeaf = timestampLeaves.find(
+              (leaf) => leaf.timestampMs !== null && Math.abs(leaf.timestampMs - dtMs) <= 60_000,
+            );
+            if (matchedLeaf) {
+              preview = rawDisplay || dtAttr;
+            }
+          }
+        }
+
+        if (!matchedLeaf && normFull && exactLookup.has(normFull)) {
           matchedLeaf = exactLookup.get(normFull);
           preview = rawDisplay;
-        } else if (tag === 'IMG') {
+        } else if (!matchedLeaf && tag === 'IMG') {
           const src = (el as HTMLImageElement).currentSrc || el.getAttribute('src') || '';
           const urlInfo = normalizeUrlForMatch(src);
           if (urlInfo) {
             matchedLeaf = urlLookup.get(urlInfo.fullClean) ?? urlLookup.get(urlInfo.pathname);
             preview = src;
           }
-        } else if (tag === 'A') {
+        } else if (!matchedLeaf && tag === 'A') {
           const href = el.getAttribute('href') || '';
           const urlInfo = normalizeUrlForMatch(href);
           if (urlInfo) {
@@ -134,7 +157,20 @@ export function findMatchingDomNodes(
                 continue;
               }
               const key = Math.round(cand.value * 10000) / 10000;
-              const hit = numericLookup.get(key);
+              let hit = numericLookup.get(key);
+              if (
+                !hit &&
+                cand.kind === 'scaled' &&
+                cand.rangeMin !== undefined &&
+                cand.rangeMax !== undefined
+              ) {
+                hit = numericLeaves.find(
+                  (leaf) =>
+                    leaf.numericValue !== null &&
+                    leaf.numericValue >= cand.rangeMin! &&
+                    leaf.numericValue <= cand.rangeMax!,
+                );
+              }
               if (hit) {
                 matchedLeaf = hit;
                 preview = rawDisplay;

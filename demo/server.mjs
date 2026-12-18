@@ -143,6 +143,49 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (pathname === '/api/chat-stream' && (req.method === 'POST' || req.method === 'GET')) {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    });
+    const chunks = ['已定位 ', 'SSE 流式', '接口响应！'];
+    for (let i = 0; i < chunks.length; i++) {
+      res.write(`data: ${JSON.stringify({ id: 'chatcmpl-demo', choices: [{ index: 0, delta: { content: chunks[i] } }] })}\n\n`);
+    }
+    res.end('data: [DONE]\n\n');
+    return;
+  }
+
+  if (pathname === '/api/iframe-metrics' && req.method === 'GET') {
+    sendJson(res, 200, {
+      revenueGrowth: 0.428,
+      owner: '林工',
+      region: '华东大区',
+    });
+    return;
+  }
+
+  if (pathname === '/iframe-widget.html' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><style>body{margin:0;padding:12px 16px;font-family:system-ui,sans-serif;display:flex;align-items:center;gap:14px;font-size:13px;color:#111827}.iframe-kpi{font-size:18px;font-weight:700;color:#2563EB;cursor:pointer}.iframe-owner{color:#4B5563;cursor:pointer}</style></head>
+<body>
+  <span>同源子页指标：</span>
+  <span class="iframe-kpi" id="kpi">--</span>
+  <span class="iframe-owner" id="owner">--</span>
+  <script>
+    fetch('/api/iframe-metrics').then(r => r.json()).then(d => {
+      document.getElementById('kpi').textContent = (d.revenueGrowth * 100).toFixed(1) + '%';
+      document.getElementById('owner').textContent = d.owner + ' · ' + d.region;
+    });
+  </script>
+</body>
+</html>`);
+    return;
+  }
+
   res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify({ error: 'Not Found', pathname }));
 });

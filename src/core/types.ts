@@ -4,7 +4,7 @@ export const MOCK_PAUSED_KEY = 'dom2api_mock_paused_v1';
 export const PANEL_PORT_NAME = 'dom2api-panel';
 export const OVERLAY_ROOT_ID = 'dom2api-overlay-root';
 
-export type ApiSource = 'fetch' | 'xhr' | 'ssr';
+export type ApiSource = 'fetch' | 'xhr' | 'ssr' | 'sse';
 
 export interface CapturedApiRecord {
   id: string;
@@ -15,6 +15,7 @@ export interface CapturedApiRecord {
   durationMs: number;
   timestamp: number;
   source: ApiSource;
+  frameUrl?: string;
   operationName?: string;
   ssrSource?: string;
   requestHeaders: Record<string, string>;

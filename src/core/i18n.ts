@@ -86,7 +86,7 @@ export const MESSAGES = {
     'trace.hero.btnPicking': 'Picking · Click any page element',
     'trace.hero.shortcut': 'Shortcut: Alt+Shift+D · Hold Shift for continuous pick',
     'trace.hero.boundaries':
-      'Supports Fetch / XHR / GraphQL / SSR / Open Shadow DOM (cross-origin iframes, WS / SSE not supported)',
+      'Supports Fetch / XHR / GraphQL / SSE / SSR / same-origin iframe / Open Shadow DOM (cross-origin iframes & WebSocket not supported)',
     'trace.recent.title': 'Captured on this page ({count})',
     'trace.recent.viewAll': 'View all',
     'trace.empty.prefix': 'No requests captured yet. If the tab was opened earlier, ',
@@ -101,7 +101,7 @@ export const MESSAGES = {
     'trace.noMatch.dom2': 'The request may have fired before DOM2API attached; reload the page and retry.',
     'trace.noMatch.dom3': 'Values concatenated or computed from multiple fields may not reverse-match directly.',
     'trace.noMatch.dom4':
-      'Supports Fetch / XHR / GraphQL / SSR & Open Shadow DOM; cross-origin iframes, Closed Shadow DOM, and WebSocket / SSE are not supported.',
+      'Supports Fetch / XHR / GraphQL / SSE / SSR, same-origin iframes & Open Shadow DOM; cross-origin iframes, Closed Shadow DOM, and WebSocket are not supported.',
     'trace.noMatch.pickAnother': 'Pick another',
     'trace.badge.best': 'Best match',
     'trace.badge.possible': 'Possible match',
@@ -116,7 +116,7 @@ export const MESSAGES = {
     'apis.empty.title': 'No requests captured yet',
     'apis.empty.desc':
       'Paginate, search, or reload the page—Fetch / XHR / GraphQL requests and SSR payloads will appear here.',
-    'apis.empty.boundaries': 'Cross-origin iframes, WebSocket, and SSE streams are not supported yet.',
+    'apis.empty.boundaries': 'Cross-origin iframes, Closed Shadow DOM, and WebSocket are not supported yet.',
     'apis.filter.all': 'All',
     'apis.filter.failed': 'Failed',
     'apis.filter.mocked': 'Mock',
@@ -317,7 +317,7 @@ export const MESSAGES = {
     'trace.hero.btnPicking': '正在选取 · 去点击网页任意内容',
     'trace.hero.shortcut': '快捷键 Alt+Shift+D · 按住 Shift 可连续选取',
     'trace.hero.boundaries':
-      '支持 Fetch / XHR / GraphQL / SSR / Open Shadow DOM（暂不支持跨域 iframe、WS / SSE）',
+      '支持 Fetch / XHR / GraphQL / SSE / SSR / 同源 iframe / Open Shadow DOM（暂不支持跨域 iframe、WebSocket）',
     'trace.recent.title': '本页已捕获 ({count})',
     'trace.recent.viewAll': '查看全部',
     'trace.empty.prefix': '暂未捕获到请求，若页面在安装前已打开可 ',
@@ -330,7 +330,7 @@ export const MESSAGES = {
     'trace.noMatch.dom2': '返回它的请求可能发生在插件生效前，可刷新页面重试。',
     'trace.noMatch.dom3': '前端经过多字段拼接计算时，也可能无法直接反推。',
     'trace.noMatch.dom4':
-      '支持 Fetch / XHR / GraphQL / 首屏 SSR 及 Open Shadow DOM；跨域 iframe、Closed Shadow DOM、WebSocket / SSE 暂不支持。',
+      '支持 Fetch / XHR / GraphQL / SSE / 首屏 SSR、同源 iframe 及 Open Shadow DOM；跨域 iframe、Closed Shadow DOM 与 WebSocket 暂不支持。',
     'trace.noMatch.pickAnother': '换一个选',
     'trace.badge.best': '最佳匹配',
     'trace.badge.possible': '可能来源',
@@ -344,7 +344,7 @@ export const MESSAGES = {
     // ApiListView
     'apis.empty.title': '还没有记录到请求',
     'apis.empty.desc': '在网页上翻页、搜索或刷新，Fetch / XHR / GraphQL 请求与首屏 SSR 数据会出现在这里。',
-    'apis.empty.boundaries': '暂不支持跨域 iframe、WebSocket 与 SSE 流式推送',
+    'apis.empty.boundaries': '暂不支持跨域 iframe、Closed Shadow DOM 与 WebSocket',
     'apis.filter.all': '全部',
     'apis.filter.failed': '失败',
     'apis.filter.mocked': 'Mock',

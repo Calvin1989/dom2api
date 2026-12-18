@@ -60,16 +60,16 @@ export function findMatchingDomNodes(
     return [];
   }
 
-  const doc = root instanceof Document ? root : root.ownerDocument;
-  const startNode = root instanceof Document ? root.body : root;
+  const isDocument = (root as Node).nodeType === 9;
+  const doc = isDocument ? (root as Document) : root.ownerDocument;
+  const startNode = isDocument ? (root as Document).body : root;
   if (!startNode || !doc) return [];
 
   const results: DomHighlightMatch[] = [];
   const seenElements = new Set<Element>();
 
-  function walkRoot(rootNode: Node): void {
-    if (!doc) return;
-    const walker = doc.createTreeWalker(rootNode, NodeFilter.SHOW_ELEMENT);
+  function walkRoot(rootNode: Node, ownerDoc: Document): void {
+    const walker = ownerDoc.createTreeWalker(rootNode, NodeFilter.SHOW_ELEMENT);
     let current = walker.nextNode();
 
     while (current && results.length < maxMatches) {
@@ -212,14 +212,25 @@ export function findMatchingDomNodes(
       }
 
       if (el.shadowRoot && results.length < maxMatches) {
-        walkRoot(el.shadowRoot);
+        walkRoot(el.shadowRoot, ownerDoc);
+      }
+
+      if (tag === 'IFRAME' && results.length < maxMatches) {
+        try {
+          const childDoc = (el as HTMLIFrameElement).contentDocument;
+          if (childDoc?.body) {
+            walkRoot(childDoc.body, childDoc);
+          }
+        } catch {
+          // Cross-origin iframe: skip safely
+        }
       }
 
       current = walker.nextNode();
     }
   }
 
-  walkRoot(startNode);
+  walkRoot(startNode, doc);
 
   return results;
 }

@@ -1,7 +1,7 @@
 import type { ApiSource, CapturedApiRecord, MockRule } from './types';
 
 const FORBIDDEN_PROP_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const VALID_SOURCES = new Set<ApiSource>(['fetch', 'xhr', 'ssr']);
+const VALID_SOURCES = new Set<ApiSource>(['fetch', 'xhr', 'ssr', 'sse']);
 
 export function isSafePropKey(key: string): boolean {
   return !FORBIDDEN_PROP_KEYS.has(key);
@@ -110,6 +110,9 @@ export function sanitizeCapturedRecord(raw: unknown): CapturedApiRecord | null {
 
   const ssrSource = readBoundedString(obj.ssrSource, 256);
   if (ssrSource) record.ssrSource = ssrSource;
+
+  const frameUrl = readBoundedString(obj.frameUrl, 4096);
+  if (frameUrl) record.frameUrl = frameUrl;
 
   const requestBody = readBoundedString(obj.requestBody, 32_768);
   if (requestBody) record.requestBody = requestBody;

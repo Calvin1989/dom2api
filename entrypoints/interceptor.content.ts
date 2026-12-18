@@ -7,6 +7,7 @@ import {
   hasCandidateMock,
 } from '../src/core/mockEngine';
 import { scanSsrPayloads } from '../src/core/ssrScanner';
+import { parseSseStreamText } from '../src/core/sseParser';
 import {
   BRIDGE_CHANNEL,
   type BridgeMessage,
@@ -155,7 +156,8 @@ function abortError(): DOMException {
 }
 
 function buildCapturedRecord(opts: {
-  source: 'fetch' | 'xhr';
+  id?: string;
+  source: 'fetch' | 'xhr' | 'sse';
   url: string;
   pathname: string;
   method: string;
@@ -174,7 +176,7 @@ function buildCapturedRecord(opts: {
   const { mockRes } = opts;
   const isMocked = Boolean(opts.bypassedNetwork || (mockRes && mockRes.appliedRuleIds.length > 0));
   return {
-    id: generateId(),
+    id: opts.id ?? generateId(),
     url: opts.url,
     pathname: opts.pathname,
     method: opts.method,
@@ -218,26 +220,45 @@ export default defineContentScript({
   matches: ['<all_urls>'],
   runAt: 'document_start',
   world: 'MAIN',
+  allFrames: true,
   main() {
     const win = window as unknown as Record<string, unknown>;
     if (win.__DOM2API_INSTALLED__) return;
     win.__DOM2API_INSTALLED__ = true;
 
+    const isTop = window === window.top;
+    let bridgeTarget: Window = window;
+    if (!isTop) {
+      let sameOriginTop: Window | null = null;
+      try {
+        if (window.top && window.top.location.origin === window.location.origin) {
+          sameOriginTop = window.top;
+        }
+      } catch {
+        return; // Cross-origin iframe: do not hook
+      }
+      if (!sameOriginTop) return;
+      bridgeTarget = sameOriginTop;
+    }
+
     const currentOrigin = getSafeOrigin();
+    const frameUrl = isTop ? undefined : window.location.href;
     let contentReady = false;
     let pendingBuffer: CapturedApiRecord[] = [];
     let activeMockRules: MockRule[] = loadCachedMocks(currentOrigin);
     const emittedSsrFingerprints = new Map<string, string>();
     let lastHref = window.location.href;
 
-    const emitRecord = (record: CapturedApiRecord) => {
+    const emitRecord = (rawRecord: CapturedApiRecord) => {
+      const record: CapturedApiRecord =
+        frameUrl && !rawRecord.frameUrl ? { ...rawRecord, frameUrl } : rawRecord;
       if (contentReady) {
         const msg: BridgeMessage = {
           channel: BRIDGE_CHANNEL,
           type: 'DOM2API_API_CAPTURED',
           payload: record,
         };
-        window.postMessage(msg, getBridgeTargetOrigin());
+        bridgeTarget.postMessage(msg, getBridgeTargetOrigin());
       } else {
         if (pendingBuffer.length >= MAX_PENDING_RECORDS) {
           pendingBuffer.shift();
@@ -264,7 +285,7 @@ export default defineContentScript({
           emittedSsrFingerprints.set(item.sourceName, fingerprint);
 
           emitRecord({
-            id: `ssr::${item.sourceName}`,
+            id: frameUrl ? `ssr::${frameUrl}::${item.sourceName}` : `ssr::${item.sourceName}`,
             url: window.location.href,
             pathname: item.sourceName,
             method: 'SSR',
@@ -273,6 +294,7 @@ export default defineContentScript({
             timestamp: Date.now(),
             source: 'ssr',
             ssrSource: item.sourceName,
+            ...(frameUrl ? { frameUrl } : {}),
             requestHeaders: {},
             responseHeaders: { 'content-type': 'application/json' },
             responseData: item.data,
@@ -293,34 +315,42 @@ export default defineContentScript({
           type: 'DOM2API_ROUTE_CHANGED',
           href: nextHref,
         };
-        window.postMessage(msg, getBridgeTargetOrigin());
+        bridgeTarget.postMessage(msg, getBridgeTargetOrigin());
         setTimeout(runSsrScan, 500);
       } catch {
         // Ignore navigation hook issues
       }
     };
 
-    try {
-      const origPushState = history.pushState.bind(history);
-      const origReplaceState = history.replaceState.bind(history);
-      history.pushState = function dom2apiPushState(...args) {
-        const res = origPushState(...args);
-        notifyRouteChange();
-        return res;
-      };
-      history.replaceState = function dom2apiReplaceState(...args) {
-        const res = origReplaceState(...args);
-        notifyRouteChange();
-        return res;
-      };
-      window.addEventListener('popstate', notifyRouteChange);
-      window.addEventListener('hashchange', notifyRouteChange);
-    } catch {
-      // Ignore history wrapping restrictions
+    if (isTop) {
+      try {
+        const origPushState = history.pushState.bind(history);
+        const origReplaceState = history.replaceState.bind(history);
+        history.pushState = function dom2apiPushState(...args) {
+          const res = origPushState(...args);
+          notifyRouteChange();
+          return res;
+        };
+        history.replaceState = function dom2apiReplaceState(...args) {
+          const res = origReplaceState(...args);
+          notifyRouteChange();
+          return res;
+        };
+        window.addEventListener('popstate', notifyRouteChange);
+        window.addEventListener('hashchange', notifyRouteChange);
+      } catch {
+        // Ignore history wrapping restrictions
+      }
     }
 
     window.addEventListener('message', (event: MessageEvent<unknown>) => {
-      if (event.source !== window || !event.data || typeof event.data !== 'object') return;
+      if (
+        (event.source !== window && event.source !== bridgeTarget) ||
+        !event.data ||
+        typeof event.data !== 'object'
+      ) {
+        return;
+      }
       const msg = event.data as Partial<BridgeMessage>;
       if (msg.channel !== BRIDGE_CHANNEL) return;
 
@@ -476,9 +506,81 @@ export default defineContentScript({
 
       if (
         response.type === 'opaque' ||
-        /event-stream|octet-stream|image\/|video\/|audio\//i.test(contentType)
+        /octet-stream|image\/|video\/|audio\//i.test(contentType)
       ) {
         return response;
+      }
+
+      if (/text\/event-stream/i.test(contentType)) {
+        if (!response.body || typeof response.body.tee !== 'function') {
+          return response;
+        }
+        try {
+          const [pageStream, inspectStream] = response.body.tee();
+          const streamRecordId = generateId();
+          const MAX_SSE_BYTES = 512 * 1024;
+          void (async () => {
+            const reader = inspectStream.getReader();
+            const decoder = new TextDecoder('utf-8');
+            let buffer = '';
+            let lastEmitAt = 0;
+
+            const pushSseSnapshot = () => {
+              lastEmitAt = Date.now();
+              emitRecord(
+                buildCapturedRecord({
+                  id: streamRecordId,
+                  source: 'sse',
+                  url,
+                  pathname,
+                  method,
+                  status: response.status,
+                  durationMs: Math.round(performance.now() - startedAt),
+                  operationName,
+                  requestHeaders,
+                  requestBody,
+                  responseHeaders,
+                  responseData: parseSseStreamText(buffer),
+                  errorMessage:
+                    response.status >= 400
+                      ? `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`
+                      : undefined,
+                }),
+              );
+            };
+
+            try {
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) {
+                  buffer += decoder.decode();
+                  break;
+                }
+                buffer += decoder.decode(value, { stream: true });
+                if (Date.now() - lastEmitAt >= 200) {
+                  pushSseSnapshot();
+                }
+                if (buffer.length >= MAX_SSE_BYTES) {
+                  buffer = buffer.slice(0, MAX_SSE_BYTES);
+                  await reader.cancel().catch(() => {});
+                  break;
+                }
+              }
+            } catch {
+              // Emit partial stream captured before abort/disconnect
+            } finally {
+              pushSseSnapshot();
+            }
+          })();
+
+          return new Response(pageStream, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+          });
+        } catch {
+          return response;
+        }
       }
 
       if (mayMock) {
@@ -969,10 +1071,76 @@ export default defineContentScript({
       return origSend.call(this, body);
     };
 
+    if (typeof window.EventSource === 'function') {
+      const OrigEventSource = window.EventSource;
+      const Dom2ApiEventSource = function Dom2ApiEventSource(
+        rawEsUrl: string | URL,
+        eventSourceInitDict?: EventSourceInit,
+      ) {
+        const es = new OrigEventSource(rawEsUrl, eventSourceInitDict);
+        const startedAt = performance.now();
+        const esId = generateId();
+        const rawStr = typeof rawEsUrl === 'string' ? rawEsUrl : rawEsUrl.toString();
+        const { url: esUrl, pathname: esPath } = resolveUrlParts(rawStr);
+        let buffer = '';
+        let eventCount = 0;
+        let emitTimer: ReturnType<typeof setTimeout> | undefined;
+
+        const flushEs = () => {
+          emitTimer = undefined;
+          emitRecord({
+            id: esId,
+            url: esUrl,
+            pathname: esPath,
+            method: 'GET',
+            status: 200,
+            durationMs: Math.round(performance.now() - startedAt),
+            timestamp: Date.now(),
+            source: 'sse',
+            requestHeaders: {},
+            responseHeaders: { 'content-type': 'text/event-stream' },
+            responseData: parseSseStreamText(buffer),
+          });
+        };
+
+        es.addEventListener('message', (evt: MessageEvent) => {
+          if (eventCount >= 500 || buffer.length >= 512 * 1024) return;
+          eventCount++;
+          const rawData = typeof evt.data === 'string' ? evt.data : String(evt.data ?? '');
+          const dataLines = rawData
+            .split(/\r?\n/)
+            .map((line) => `data: ${line}`)
+            .join('\n');
+          const idLine = evt.lastEventId ? `id: ${evt.lastEventId}\n` : '';
+          buffer += `${idLine}${dataLines}\n\n`;
+          if (emitTimer === undefined) {
+            emitTimer = setTimeout(flushEs, 200);
+          }
+        });
+
+        es.addEventListener('error', () => {
+          if (emitTimer !== undefined) {
+            clearTimeout(emitTimer);
+          }
+          if (buffer.length > 0) flushEs();
+        });
+
+        return es;
+      } as unknown as typeof EventSource;
+
+      Dom2ApiEventSource.prototype = OrigEventSource.prototype;
+      Object.defineProperties(Dom2ApiEventSource, {
+        CONNECTING: { value: OrigEventSource.CONNECTING },
+        OPEN: { value: OrigEventSource.OPEN },
+        CLOSED: { value: OrigEventSource.CLOSED },
+      });
+      window.EventSource = Dom2ApiEventSource;
+    }
+
     const mainReadyMsg: BridgeMessage = {
       channel: BRIDGE_CHANNEL,
       type: 'DOM2API_MAIN_READY',
     };
-    window.postMessage(mainReadyMsg, getBridgeTargetOrigin());
+    bridgeTarget.postMessage(mainReadyMsg, getBridgeTargetOrigin());
   },
 });

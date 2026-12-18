@@ -247,6 +247,14 @@ function ApiRow({ row, onOpen }: { row: Row; onOpen: () => void }) {
           <span className="min-w-0 flex-1 truncate font-mono text-[12px] font-semibold text-[var(--ink)]">
             {name}
           </span>
+          {api.source === 'sse' && (
+            <span className="tag tag-trace h-[18px] px-1.5 text-[10px]">SSE</span>
+          )}
+          {api.frameUrl && (
+            <span className="tag h-[18px] px-1.5 text-[10px]" title={api.frameUrl}>
+              iframe
+            </span>
+          )}
           {api.mocked && <span className="tag tag-mock h-[18px] px-1.5 text-[10px]">Mock</span>}
           {!isSsr && <StatusText status={api.status} />}
           <span className="w-10 shrink-0 text-right font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
@@ -306,6 +314,12 @@ function ApiDetail({
         <section className="card p-3 space-y-2.5">
           <div className="flex items-center gap-2 text-[11.5px]">
             <MethodLabel method={api.method} />
+            {api.source === 'sse' && <span className="tag tag-trace px-1.5 text-[10px]">SSE</span>}
+            {api.frameUrl && (
+              <span className="tag px-1.5 text-[10px]" title={api.frameUrl}>
+                iframe
+              </span>
+            )}
             {!isSsr && <StatusText status={api.status} />}
             {!isSsr && <span className="font-mono text-[var(--ink-3)]">{formatMs(api.durationMs)}</span>}
             <span className="min-w-0 truncate font-mono text-[var(--ink-3)]">{hostOf(api.url)}</span>

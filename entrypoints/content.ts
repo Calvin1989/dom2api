@@ -47,32 +47,115 @@ function getDirectText(el: Element): string {
   return out.replace(/\s+/g, ' ').trim();
 }
 
+function isElementNode(node: unknown): node is Element {
+  return Boolean(node && typeof node === 'object' && (node as Node).nodeType === 1);
+}
+
+function isShadowRootNode(node: unknown): node is ShadowRoot {
+  return Boolean(
+    node && typeof node === 'object' && (node as Node).nodeType === 11 && 'host' in node,
+  );
+}
+
+function isDescendantWindow(src: MessageEventSource | null, root: Window): src is Window {
+  if (!src || typeof src !== 'object' || !('parent' in src)) return false;
+  try {
+    let cur: Window | null = src as Window;
+    for (let depth = 0; depth < 8 && cur; depth++) {
+      if (cur === root) return true;
+      if (cur === cur.parent) break;
+      cur = cur.parent;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function getSameOriginIframes(
+  rootDoc: Document,
+  out: HTMLIFrameElement[] = [],
+  depth = 0,
+): HTMLIFrameElement[] {
+  if (depth >= 5) return out;
+  const frames = rootDoc.querySelectorAll('iframe');
+  for (const frame of frames) {
+    try {
+      const childDoc = frame.contentDocument;
+      if (childDoc && frame.contentWindow) {
+        out.push(frame);
+        getSameOriginIframes(childDoc, out, depth + 1);
+      }
+    } catch {
+      // Cross-origin iframe: skip safely
+    }
+  }
+  return out;
+}
+
+function getViewportRect(
+  el: Element,
+  useFirstLineRect = false,
+): { left: number; top: number; width: number; height: number; right: number; bottom: number } {
+  const lineRects = useFirstLineRect ? el.getClientRects() : null;
+  const base =
+    lineRects && lineRects.length > 1 && lineRects[0]
+      ? lineRects[0]
+      : el.getBoundingClientRect();
+  let left = base.left;
+  let top = base.top;
+  try {
+    let win: Window | null = el.ownerDocument?.defaultView ?? null;
+    let depth = 0;
+    while (win && win !== window && depth < 6) {
+      const frameEl = win.frameElement as Element | null;
+      if (!frameEl) break;
+      const frameRect = frameEl.getBoundingClientRect();
+      left += frameRect.left + (frameEl.clientLeft || 0);
+      top += frameRect.top + (frameEl.clientTop || 0);
+      win = frameEl.ownerDocument?.defaultView ?? null;
+      depth++;
+    }
+  } catch {
+    // Ignore cross-origin traversal bounds
+  }
+  return {
+    left,
+    top,
+    width: base.width,
+    height: base.height,
+    right: left + base.width,
+    bottom: top + base.height,
+  };
+}
+
 function resolveEventTarget(e: Event): Element | null {
   const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
   for (const node of path) {
-    if (node instanceof Element && node.id === OVERLAY_ROOT_ID) {
+    if (isElementNode(node) && node.id === OVERLAY_ROOT_ID) {
       return null;
     }
   }
   for (const node of path) {
-    if (node instanceof Element) {
+    if (isElementNode(node)) {
       return node;
     }
   }
-  return e.target instanceof Element && e.target.id !== OVERLAY_ROOT_ID ? e.target : null;
+  return isElementNode(e.target) && e.target.id !== OVERLAY_ROOT_ID ? e.target : null;
 }
 
 function extractCardContextText(el: Element, ownFullLength: number): string {
+  const ownerDoc = el.ownerDocument ?? document;
   const semanticSelector =
     'article, li, tr, [role="listitem"], [role="row"], [class*="card"], [class*="item"], [class*="row"]';
   const rootNode = el.getRootNode();
-  const shadowHost = rootNode instanceof ShadowRoot ? rootNode.host : null;
+  const shadowHost = isShadowRootNode(rootNode) ? rootNode.host : null;
   const semanticContainer =
     el.closest(semanticSelector) ?? shadowHost?.closest(semanticSelector) ?? shadowHost;
   if (
     semanticContainer &&
-    semanticContainer !== document.body &&
-    semanticContainer !== document.documentElement
+    semanticContainer !== ownerDoc.body &&
+    semanticContainer !== ownerDoc.documentElement
   ) {
     const raw = (
       (semanticContainer as HTMLElement).innerText ??
@@ -89,14 +172,14 @@ function extractCardContextText(el: Element, ownFullLength: number): string {
   let ancestor: Element | null = el.parentElement;
   for (let i = 0; i < 2 && ancestor?.parentElement; i++) {
     if (
-      ancestor.parentElement === document.body ||
-      ancestor.parentElement === document.documentElement
+      ancestor.parentElement === ownerDoc.body ||
+      ancestor.parentElement === ownerDoc.documentElement
     ) {
       break;
     }
     ancestor = ancestor.parentElement;
   }
-  if (!ancestor || ancestor === document.body || ancestor === document.documentElement) {
+  if (!ancestor || ancestor === ownerDoc.body || ancestor === ownerDoc.documentElement) {
     return '';
   }
   return ((ancestor as HTMLElement).innerText ?? ancestor.textContent ?? '')
@@ -114,7 +197,9 @@ function createElementSnapshot(el: Element): ElementSnapshot {
   const ownText = getDirectText(el).slice(0, 240);
   const img = el.tagName === 'IMG' ? (el as HTMLImageElement) : el.querySelector('img');
   const input =
-    el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
+    el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'
+      ? (el as HTMLInputElement | HTMLTextAreaElement)
+      : null;
   // Only inherit closest <a> href when clicking the <a> itself or a non-text element (e.g. <img> / icon) inside it,
   // so clicking a price/date/title child inside a card-wrapping <a> traces that child's value instead of the link URL.
   const anchor =
@@ -302,7 +387,7 @@ class OverlayManager {
   showHover(el: Element): void {
     this.ensureMounted();
     if (!this.hoverBox || !this.hoverLabel) return;
-    const rect = el.getBoundingClientRect();
+    const rect = getViewportRect(el);
     if (rect.width <= 0 || rect.height <= 0) {
       this.hideHover();
       return;
@@ -348,7 +433,7 @@ class OverlayManager {
 
   flashPicked(el: Element): void {
     this.ensureMounted();
-    const rect = el.getBoundingClientRect();
+    const rect = getViewportRect(el);
     if (!this.shadow || rect.width <= 0 || rect.height <= 0) return;
 
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -409,9 +494,7 @@ class OverlayManager {
     const frag = document.createDocumentFragment();
     for (const item of this.activeMatches) {
       if (!item.element.isConnected) continue;
-      // Inline text that wraps has one rect per line; box the first line, not the union.
-      const lineRects = item.element.getClientRects();
-      const rect = lineRects.length > 1 && lineRects[0] ? lineRects[0] : item.element.getBoundingClientRect();
+      const rect = getViewportRect(item.element, true);
       if (rect.width <= 0 || rect.height <= 0) continue;
       if (rect.bottom < 0 || rect.top > window.innerHeight) continue;
 
@@ -498,7 +581,15 @@ export default defineContentScript({
         type: 'DOM2API_SYNC_MOCKS',
         payload: rules,
       };
-      window.postMessage(msg, getBridgeTargetOrigin());
+      const targetOrigin = getBridgeTargetOrigin();
+      window.postMessage(msg, targetOrigin);
+      for (const frame of getSameOriginIframes(document)) {
+        try {
+          frame.contentWindow?.postMessage(msg, targetOrigin);
+        } catch {
+          // Ignore cross-origin frame postMessage restrictions
+        }
+      }
     };
 
     const loadMockRules = async () => {
@@ -519,23 +610,46 @@ export default defineContentScript({
       if (changes[MOCK_STORAGE_KEY] || changes[MOCK_PAUSED_KEY]) void loadMockRules();
     });
 
-    const sendContentReady = () => {
+    const sendContentReady = (targetWin: Window = window) => {
       const readyMsg: BridgeMessage = {
         channel: BRIDGE_CHANNEL,
         type: 'DOM2API_CONTENT_READY',
       };
-      window.postMessage(readyMsg, getBridgeTargetOrigin());
+      try {
+        targetWin.postMessage(readyMsg, getBridgeTargetOrigin());
+      } catch {
+        // Ignore restricted frame access
+      }
     };
 
-    // 1. Bridge listener from MAIN world interceptor
+    // 1. Bridge listener from MAIN world interceptor (top frame + same-origin iframes)
     window.addEventListener('message', (event: MessageEvent<unknown>) => {
-      if (event.source !== window || !event.data || typeof event.data !== 'object') return;
+      const fromTop = event.source === window;
+      const fromChildFrame =
+        !fromTop &&
+        event.origin === window.location.origin &&
+        isDescendantWindow(event.source, window);
+      if ((!fromTop && !fromChildFrame) || !event.data || typeof event.data !== 'object') return;
       const msg = event.data as Partial<BridgeMessage>;
       if (msg.channel !== BRIDGE_CHANNEL) return;
 
       if (msg.type === 'DOM2API_MAIN_READY') {
-        sendContentReady();
-        if (mocksLoaded) pushMocksToMain(pageRules);
+        const targetWin = fromChildFrame ? (event.source as Window) : window;
+        sendContentReady(targetWin);
+        if (mocksLoaded) {
+          try {
+            targetWin.postMessage(
+              {
+                channel: BRIDGE_CHANNEL,
+                type: 'DOM2API_SYNC_MOCKS',
+                payload: pageRules,
+              } satisfies BridgeMessage,
+              getBridgeTargetOrigin(),
+            );
+          } catch {
+            // Ignore frame postMessage failure
+          }
+        }
         return;
       }
 
@@ -567,11 +681,15 @@ export default defineContentScript({
     void loadMockRules();
 
     // 2. Picker DOM event handlers
+    const attachedFrameWindows = new WeakSet<Window>();
+    const observedIframes = new WeakSet<HTMLIFrameElement>();
+
     const setPicker = (active: boolean) => {
       pickerActive = active;
       if (document.documentElement) {
         document.documentElement.style.cursor = active ? 'crosshair' : '';
       }
+      syncIframeListeners();
       if (!active) {
         overlay.hideHover();
       }
@@ -631,6 +749,79 @@ export default defineContentScript({
     window.addEventListener('scroll', () => overlay.scheduleReposition(), true);
     window.addEventListener('resize', () => overlay.scheduleReposition(), true);
 
+    function attachFrameWindow(frameWin: Window) {
+      if (attachedFrameWindows.has(frameWin)) return;
+      attachedFrameWindows.add(frameWin);
+      frameWin.addEventListener('mousemove', onMouseMove, true);
+      frameWin.addEventListener('pointerdown', suppressPointerDuringPick, true);
+      frameWin.addEventListener('mousedown', suppressPointerDuringPick, true);
+      frameWin.addEventListener('mouseup', suppressPointerDuringPick, true);
+      frameWin.addEventListener('click', onClick, true);
+      frameWin.addEventListener('keydown', onKeyDown, true);
+      frameWin.addEventListener('scroll', () => overlay.scheduleReposition(), true);
+    }
+
+    function syncIframeListeners() {
+      for (const frame of getSameOriginIframes(document)) {
+        if (!observedIframes.has(frame)) {
+          observedIframes.add(frame);
+          frame.addEventListener('load', () => {
+            syncIframeListeners();
+          });
+        }
+        try {
+          const frameWin = frame.contentWindow;
+          const frameDoc = frame.contentDocument;
+          if (!frameWin || !frameDoc) continue;
+          if (frameDoc.documentElement) {
+            frameDoc.documentElement.style.cursor = pickerActive ? 'crosshair' : '';
+          }
+          if (!attachedFrameWindows.has(frameWin)) {
+            attachFrameWindow(frameWin);
+            sendContentReady(frameWin);
+            if (mocksLoaded) {
+              frameWin.postMessage(
+                {
+                  channel: BRIDGE_CHANNEL,
+                  type: 'DOM2API_SYNC_MOCKS',
+                  payload: pageRules,
+                } satisfies BridgeMessage,
+                getBridgeTargetOrigin(),
+              );
+            }
+          }
+        } catch {
+          // Ignore restricted frame state
+        }
+      }
+    }
+
+    const startIframeObserver = () => {
+      syncIframeListeners();
+      if (!document.documentElement) return;
+      const observer = new MutationObserver((mutations) => {
+        for (const m of mutations) {
+          for (const node of m.addedNodes) {
+            if (
+              isElementNode(node) &&
+              (node.tagName === 'IFRAME' || Boolean(node.querySelector('iframe')))
+            ) {
+              syncIframeListeners();
+              return;
+            }
+          }
+        }
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    };
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', startIframeObserver, { once: true });
+    } else {
+      startIframeObserver();
+    }
+    window.addEventListener('load', syncIframeListeners, { once: true });
+
     // 3. Messages from Side Panel / Background
     browser.runtime.onMessage.addListener(
       (rawRequest: unknown, _sender, sendResponse) => {
@@ -679,7 +870,7 @@ export default defineContentScript({
               : allLeaves;
             const matches = findMatchingDomNodes(document, leaves);
             if (matches[0]) {
-              const rect = matches[0].element.getBoundingClientRect();
+              const rect = getViewportRect(matches[0].element);
               if (rect.bottom < 0 || rect.top > window.innerHeight) {
                 matches[0].element.scrollIntoView({ block: 'center', behavior: 'smooth' });
               }

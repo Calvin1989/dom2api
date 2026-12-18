@@ -61,6 +61,23 @@ describe('bridgeValidation', () => {
     expect(failed?.responseData).toBeNull();
     expect(failed?.errorMessage).toBe('Network error');
     expect(failed?.nonJsonBody).toContain('502 Bad Gateway');
+
+    const sseIframe = sanitizeCapturedRecord({
+      id: 'sse-1',
+      url: 'https://api.example.com/chat',
+      pathname: '/chat',
+      method: 'POST',
+      status: 200,
+      durationMs: 120,
+      timestamp: 1700000000002,
+      source: 'sse',
+      frameUrl: 'https://app.example.com/embed/widget',
+      requestHeaders: {},
+      responseHeaders: { 'content-type': 'text/event-stream' },
+      responseData: { eventCount: 2, text: 'hi' },
+    });
+    expect(sseIframe?.source).toBe('sse');
+    expect(sseIframe?.frameUrl).toBe('https://app.example.com/embed/widget');
   });
 
   it('rejects malformed captured records', () => {

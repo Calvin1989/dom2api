@@ -306,6 +306,18 @@
       </div>
 
       <section class="job-list" id="job-list"></section>
+
+      <div class="section-head">
+        <span>流式 SSE 与同源 iframe 演练</span>
+        <span>POST /api/chat-stream · &lt;iframe src="/iframe-widget.html"&gt;</span>
+      </div>
+      <section class="card" style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px 20px;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <button class="btn" id="trigger-sse" type="button">触发 SSE 流式响应</button>
+          <span class="trace-hint" id="sse-output" style="font-size:14px;font-weight:500;">点击左侧按钮拉取流式内容</span>
+        </div>
+        <iframe id="demo-iframe" src="/iframe-widget.html" style="width:100%;height:56px;border:1px solid var(--border);border-radius:10px;background:#F9FAFB;"></iframe>
+      </section>
     </div>
 
     <script>
@@ -478,6 +490,34 @@
 
       document.getElementById('reload-apis').addEventListener('click', () => {
         void loadAll();
+      });
+
+      document.getElementById('trigger-sse').addEventListener('click', async () => {
+        const outEl = document.getElementById('sse-output');
+        outEl.textContent = '流式接收中...';
+        const res = await fetch('/api/chat-stream', { method: 'POST' });
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let raw = '';
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          raw += decoder.decode(value, { stream: true });
+        }
+        let text = '';
+        for (const block of raw.split(/\n{2,}/)) {
+          const line = block.split('\n').find((l) => l.startsWith('data:'));
+          if (!line) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(payload);
+            text += parsed?.choices?.[0]?.delta?.content ?? '';
+          } catch {
+            text += payload;
+          }
+        }
+        outEl.textContent = text;
       });
 
       renderSsrBanner();

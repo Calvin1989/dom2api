@@ -11,17 +11,23 @@
 <p>
   <strong><a href="#quick-start">Quick Start</a></strong> ·
   <a href="#features">Features</a> ·
-  <a href="#privacy">Privacy</a> ·
+  <a href="#benchmarks--verification">Benchmarks</a> ·
+  <a href="#security--privacy">Security & Privacy</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="./README.zh-CN.md">中文</a>
 </p>
 
 <p>
-  <a href="https://github.com/Calvin1989/dom2api/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Calvin1989/dom2api/ci.yml?branch=main&label=tests" alt="tests" /></a>
+  <a href="https://github.com/Calvin1989/dom2api/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Calvin1989/dom2api/ci.yml?branch=main&label=CI%20%28Unit%20%2B%20Eval%20%2B%20E2E%29" alt="CI" /></a>
   <a href="https://github.com/Calvin1989/dom2api/releases"><img src="https://img.shields.io/github/v/tag/Calvin1989/dom2api?label=version&color=2563EB" alt="version" /></a>
   <img src="https://img.shields.io/badge/chrome-Manifest%20V3-4285F4" alt="Chrome Manifest V3" />
+  <img src="https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87-0EA5E9" alt="Bilingual EN | ZH" />
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/Calvin1989/dom2api" alt="MIT License" /></a>
 </p>
+
+<br />
+
+<img src="./docs/assets/demo.gif" width="820" alt="DOM2API Live Walkthrough: Trace, Reverse Highlight, Redacted Code Export, and In-Place Mock" />
 
 </div>
 
@@ -29,10 +35,11 @@
 
 ## Features
 
-- **Page → API & Direct Value Search**: Pick any element (`Alt+Shift+D`, hold `Shift` for continuous pick)—or type a value/ID directly for `<canvas>` charts and tooltips—to pinpoint its `fetch`, `XHR`, `GraphQL` (`operationName`), or SSR payload (`__NEXT_DATA__`, `__INITIAL_STATE__`, etc.) and exact `JSONPath`.
-- **API → Page Reverse Highlighting**: Highlight every DOM node fed by an endpoint or single field (`[*]` matches all rows in a list).
-- **JSON Tree, Business Errors & Code Export**: Interactive JSON explorer with HTTP-200 business error detection, noise-stripped `cURL` / `fetch` / `Python requests`, and inferred TypeScript `interface` export.
-- **Origin-Scoped In-Place Mock**: Patch a field (supports `[*]`), rewrite the whole response, inject latency/status (`200–599`), or bypass the network completely for `fetch` & `XHR`, with global pause and an amber badge reminder.
+- **Page → API & Direct Value Search**: Pick any element (`Alt+Shift+D`, hold `Shift` for continuous pick)—including nodes inside **Open Shadow DOM**—or type a value/ID directly for `<canvas>` charts and tooltips. Pinpoints `fetch`, `XHR` (including HTTP `4xx`/`5xx` HTML & `status: 0` network errors), `GraphQL` (`operationName`), and SSR payloads (`__NEXT_DATA__`, Next.js App Router `__next_f` RSC flight chunks, `__NUXT_DATA__`, `__remixContext`, `__INITIAL_STATE__`).
+- **API → Page Reverse Highlighting**: Highlight every DOM node (and Open Shadow DOM node) fed by an endpoint or single field (`[*]` matches all rows in a list).
+- **JSON Tree, Business Errors & Redacted Code Export**: Interactive JSON explorer with HTTP-200 business error detection, inferred TypeScript `interface` export, and noise-stripped `cURL` / `fetch` / `Python requests` with sensitive auth headers (`Authorization`, `X-API-Key`, etc.) **redacted as `<REDACTED>` by default** (explicit opt-in to reveal plaintext).
+- **Origin-Scoped In-Place Mock**: Patch a field (supports `[*]`), rewrite the whole response, inject pre-send latency / status (`200–599`), or bypass the network completely for `fetch` & `XHR`, with global pause and an amber badge reminder.
+- **Bilingual UI (`EN` / `中文`)**: Native Chrome `_locales` manifest localization plus a 1-click language toggle in the Side Panel toolbar.
 
 | On Page (DOM) | Raw JSON | How DOM2API Matches It |
 | :--- | :--- | :--- |
@@ -40,27 +47,55 @@
 | `¥2,580.00` | `258000` | Currency stripping + automatic cents (`×100`) lookup |
 | `94.6%` | `0.946` | Percentage ↔ decimal ratio conversion |
 | `2小时前` / `3 days ago` | `1796905000` | Relative-time window matching against timestamps & ISO dates |
-| Duplicate `本科` in row 3 | `$.data.list[2].degree` | Sibling-card context disambiguation across list items |
+| Duplicate `本科` in row 3 | `$.data.list[2].degree` | Full-row sibling context disambiguation across list items |
+
+<details>
+<summary>Screenshots: DOM-to-API Tracing & Wildcard In-Place Mocking</summary>
+
+<p align="center">
+  <img src="./docs/assets/preview-trace.png" width="820" alt="DOM2API Trace Result" /><br/>
+  <img src="./docs/assets/preview-mock.png" width="820" alt="DOM2API Wildcard In-Place Mock" />
+</p>
+
+</details>
 
 ---
 
 ## Quick Start
 
-1. Download `dom2api-1.0.0-chrome.zip` from [Releases](https://github.com/Calvin1989/dom2api/releases) and unzip it — **or** build from source (`Node >= 20`, `pnpm`):
+1. Download `dom2api-*-chrome.zip` from [Releases](https://github.com/Calvin1989/dom2api/releases) and unzip it — **or** build from source (`Node >= 20`, `pnpm`):
    ```bash
    git clone https://github.com/Calvin1989/dom2api.git && cd dom2api
    pnpm install && pnpm build
    ```
 2. Open `chrome://extensions/`, enable **Developer mode**, click **Load unpacked**, and select the unzipped folder (or `.output/chrome-mv3`).
-3. **Optional 30s Demo**: Run `pnpm demo` and visit `http://127.0.0.1:4173` to test formatted tracing, reverse highlighting, and offline empty-state Mocking locally.
+3. **Optional 30s Demo**: Run `pnpm demo` and visit `http://127.0.0.1:4173` to test formatted tracing, Open Shadow DOM picking, reverse highlighting, and offline empty-state Mocking locally.
 
 > **Shortcuts**: `Alt+Shift+D` toggle picker · `Shift+Click` continuous pick · `Esc` cancel · `[*]` wildcard array Mock
 
 ---
 
-## Privacy
+## Benchmarks & Verification
 
-100% local-first: zero telemetry, zero external servers. Uses `sidePanel` (UI), `storage` (local Mock rules & preferences), `tabs` (active tab port & reload), and content scripts scoped by `window.location.origin` before syncing Mock rules.
+- **Unit Tests & Coverage (`pnpm test:coverage`)**: **55 tests across 11 suites** (`~86.9%` line coverage, `~95.4%` function coverage across `src/core/`).
+- **Matching Accuracy Benchmark (`pnpm eval`)**: Evaluated on **26 labeled real-world style cases** (24 positive across 11 categories + 2 negative static-copy controls):
+  - **Top-1 Accuracy**: `24/24 (100.0%)` · **Top-3 Accuracy**: `24/24 (100.0%)` · **MRR**: `1.0000`
+  - **Negative Control False Positives**: `0/2`
+  - **Lookup Latency**: `~1.0ms` avg
+- **Real-Browser Extension E2E (`pnpm test:e2e`)**: **12 Playwright tests** loading the built `.output/chrome-mv3` extension against `demo/server.mjs` (covering `fetch`/`XHR`/`GraphQL`/`SSR` capture, `Shift+Click` picking, Shadow DOM overlays, `[*]` & `bypassNetwork` mocks, HTTP 502/network `ERR` capture, XHR reuse safety, payload validation, auth redaction, Open Shadow DOM, and EN/ZH switching).
+
+### Known Capture Boundaries
+
+- **Supported**: Same-document `window.fetch`, `XMLHttpRequest`, GraphQL (`operationName` + batched ops), SSR/RSC hydration payloads, and **Open Shadow DOM**.
+- **Not Supported**: Cross-origin `<iframe>` trees, Closed Shadow DOM, `WebSocket`, and `text/event-stream` (`SSE`) streams.
+
+---
+
+## Security & Privacy
+
+- **100% Local-First**: Zero telemetry, zero external servers.
+- **Minimized Chrome Permissions**: Requests only `sidePanel` and `storage` (plus `<all_urls>` content scripts for the active page you debug) — **no `tabs` permission** and no browsing history access.
+- **Trust Boundary & Redaction**: All MAIN-world `postMessage` payloads are schema-validated and prototype-pollution-guarded in `content.ts`, global Mock rules are never cached in host `localStorage`, and auth headers are redacted by default in exports and request details. See [SECURITY.md](./SECURITY.md) and [PRIVACY.md](./PRIVACY.md).
 
 ---
 
@@ -72,27 +107,29 @@
 ```mermaid
 flowchart LR
   subgraph HostPage["Host Webpage Tab"]
-    MAIN["MAIN World Interceptor\n(fetch / XHR hooks + SSR scan + localStorage cache)"]
-    CONTENT["Isolated Content Script\n(ApiIndex + Shadow DOM Overlay)"]
+    MAIN["MAIN World Interceptor\n(fetch / XHR hooks + SSR/RSC scan + origin-scoped cache)"]
+    CONTENT["Isolated Content Script\n(Payload Validator + ApiIndex + Open Shadow DOM Picker)"]
   end
 
   subgraph Extension["Chrome Extension Runtime"]
     SW["Background Service Worker\n(Action Badge + Alt+Shift+D)"]
-    PANEL["React 19 Side Panel\n(Trace / APIs / Mock / CodeGen)"]
+    PANEL["React 19 Side Panel\n(Trace / APIs / Mock / Redacted CodeGen / EN & ZH)"]
   end
 
-  MAIN -- "postMessage handshake" --> CONTENT
+  MAIN -- "origin-checked postMessage" --> CONTENT
   CONTENT -- "origin-scoped Mock rules" --> MAIN
   CONTENT <-- "runtime.Port & sendMessage" --> PANEL
   CONTENT -- "badge counts" --> SW
 ```
 
 ```bash
-pnpm dev        # WXT dev mode with HMR
-pnpm test       # Vitest unit suites (40 tests)
-pnpm typecheck  # tsc --noEmit
-pnpm build      # Production Chrome MV3 bundle -> .output/chrome-mv3
-pnpm zip        # Release archive -> .output/dom2api-1.0.0-chrome.zip
+pnpm dev            # WXT dev mode with HMR
+pnpm typecheck      # tsc --noEmit
+pnpm test:coverage  # Vitest unit suites + V8 coverage thresholds
+pnpm eval           # Matching accuracy benchmark (Top-1 / Top-3 / MRR)
+pnpm build          # Production Chrome MV3 bundle -> .output/chrome-mv3
+pnpm test:e2e       # Playwright real-browser MV3 extension E2E (12 tests)
+pnpm zip            # Release archive -> .output/dom2api-*-chrome.zip
 ```
 
 </details>

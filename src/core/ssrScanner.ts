@@ -103,6 +103,44 @@ function fitsSizeLimit(data: unknown): boolean {
   }
 }
 
+function extractNextFlightPayload(win: Window): Record<string, unknown> | null {
+  try {
+    const raw = (win as unknown as Record<string, unknown>).__next_f;
+    if (!Array.isArray(raw) || raw.length === 0) return null;
+
+    const out: Record<string, unknown> = {};
+    let totalChars = 0;
+    const maxEntries = 120;
+
+    for (let i = 0; i < raw.length && i < maxEntries; i++) {
+      const entry = raw[i];
+      if (!Array.isArray(entry) || typeof entry[1] !== 'string') continue;
+      const lines = entry[1].split('\n');
+      for (const line of lines) {
+        const trimmed = line.trim();
+        const match = trimmed.match(/^([0-9a-fA-F]+):(\{[\s\S]*\}|\[[\s\S]*\])$/);
+        if (!match?.[1] || !match[2]) continue;
+        totalChars += match[2].length;
+        if (totalChars > MAX_SERIALIZED_BYTES) break;
+        try {
+          const parsed: unknown = JSON.parse(match[2]);
+          const cleaned = safeClonePlainJson(parsed);
+          if (isNonEmptyContainer(cleaned)) {
+            out[match[1]] = cleaned;
+          }
+        } catch {
+          // Ignore non-JSON flight chunks (e.g. module refs / React trees)
+        }
+      }
+      if (totalChars > MAX_SERIALIZED_BYTES) break;
+    }
+
+    return Object.keys(out).length > 0 ? out : null;
+  } catch {
+    return null;
+  }
+}
+
 export function scanSsrPayloads(win: Window, doc: Document): SsrPayloadItem[] {
   const results: SsrPayloadItem[] = [];
 
@@ -152,6 +190,8 @@ export function scanSsrPayloads(win: Window, doc: Document): SsrPayloadItem[] {
     '__NUXT__',
     '__APOLLO_STATE__',
     '__PRELOADED_STATE__',
+    '__remixContext',
+    '__reactRouterContext',
   ];
 
   const winRecord = win as unknown as Record<string, unknown>;
@@ -168,6 +208,12 @@ export function scanSsrPayloads(win: Window, doc: Document): SsrPayloadItem[] {
     } catch {
       // Ignore getter errors on restricted globals
     }
+  }
+
+  // 4. Next.js App Router RSC Flight stream (self.__next_f)
+  const nextFlight = extractNextFlightPayload(win);
+  if (nextFlight && fitsSizeLimit(nextFlight)) {
+    results.push({ sourceName: 'window.__next_f', data: nextFlight });
   }
 
   return results;

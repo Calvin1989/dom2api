@@ -64,120 +64,126 @@ export function findMatchingDomNodes(
   const results: DomHighlightMatch[] = [];
   const seenElements = new Set<Element>();
 
-  const walker = doc.createTreeWalker(startNode, NodeFilter.SHOW_ELEMENT);
-  let current = walker.nextNode();
+  function walkRoot(rootNode: Node): void {
+    if (!doc) return;
+    const walker = doc.createTreeWalker(rootNode, NodeFilter.SHOW_ELEMENT);
+    let current = walker.nextNode();
 
-  while (current && results.length < maxMatches) {
-    const el = current as Element;
-    const tag = el.tagName;
+    while (current && results.length < maxMatches) {
+      const el = current as Element;
+      const tag = el.tagName;
 
-    if (
-      el.id === OVERLAY_ROOT_ID ||
-      tag === 'SCRIPT' ||
-      tag === 'STYLE' ||
-      tag === 'NOSCRIPT' ||
-      tag === 'SVG' ||
-      tag === 'PATH'
-    ) {
-      current = walker.nextNode();
-      continue;
-    }
-
-    if (seenElements.has(el)) {
-      current = walker.nextNode();
-      continue;
-    }
-
-    let directText = '';
-    for (const child of el.childNodes) {
-      if (child.nodeType === Node.TEXT_NODE) {
-        directText += child.textContent ?? '';
+      if (
+        el.id === OVERLAY_ROOT_ID ||
+        tag === 'SCRIPT' ||
+        tag === 'STYLE' ||
+        tag === 'NOSCRIPT' ||
+        tag === 'SVG' ||
+        tag === 'PATH'
+      ) {
+        current = walker.nextNode();
+        continue;
       }
-    }
-    const rawDisplay = (
-      el.childElementCount === 0 ? el.textContent ?? '' : directText
-    )
-      .replace(/\s+/g, ' ')
-      .trim();
-    const normFull = normalizeText(rawDisplay);
 
-    let matchedLeaf: JsonLeafEntry | undefined;
-    let preview = '';
-
-    if (normFull && exactLookup.has(normFull)) {
-      matchedLeaf = exactLookup.get(normFull);
-      preview = rawDisplay;
-    } else if (tag === 'IMG') {
-      const src = (el as HTMLImageElement).currentSrc || el.getAttribute('src') || '';
-      const urlInfo = normalizeUrlForMatch(src);
-      if (urlInfo) {
-        matchedLeaf = urlLookup.get(urlInfo.fullClean) ?? urlLookup.get(urlInfo.pathname);
-        preview = src;
-      }
-    } else if (tag === 'A') {
-      const href = el.getAttribute('href') || '';
-      const urlInfo = normalizeUrlForMatch(href);
-      if (urlInfo) {
-        matchedLeaf = urlLookup.get(urlInfo.fullClean) ?? urlLookup.get(urlInfo.pathname);
-        preview = href;
-      }
-    }
-
-    // Fallback: normalized numbers/currency/percentages & date/relative-time on compact leaf text
-    if (!matchedLeaf && normFull && normFull.length <= 80 && el.childElementCount === 0) {
-      if (numericLookup.size > 0 && /\d/.test(rawDisplay)) {
-        const candidates = extractNumericCandidates(rawDisplay);
-        for (const cand of candidates) {
-          if (
-            cand.kind === 'exact-num' &&
-            Math.abs(cand.value) <= 10 &&
-            !/[¥$€£,.]/.test(rawDisplay)
-          ) {
-            continue;
-          }
-          const key = Math.round(cand.value * 10000) / 10000;
-          const hit = numericLookup.get(key);
-          if (hit) {
-            matchedLeaf = hit;
-            preview = rawDisplay;
-            break;
+      if (!seenElements.has(el)) {
+        let directText = '';
+        for (const child of el.childNodes) {
+          if (child.nodeType === Node.TEXT_NODE) {
+            directText += child.textContent ?? '';
           }
         }
-      }
+        const rawDisplay = (
+          el.childElementCount === 0 ? el.textContent ?? '' : directText
+        )
+          .replace(/\s+/g, ' ')
+          .trim();
+        const normFull = normalizeText(rawDisplay);
 
-      if (!matchedLeaf && timestampLeaves.length > 0) {
-        const windows = extractDateWindows(rawDisplay, nowMs);
-        if (windows.length > 0) {
-          for (const leaf of timestampLeaves) {
-            if (leaf.timestampMs === null) continue;
-            const hit = windows.some(
-              (win) => leaf.timestampMs! >= win.startMs && leaf.timestampMs! <= win.endMs,
-            );
-            if (hit) {
-              matchedLeaf = leaf;
-              preview = rawDisplay;
-              break;
+        let matchedLeaf: JsonLeafEntry | undefined;
+        let preview = '';
+
+        if (normFull && exactLookup.has(normFull)) {
+          matchedLeaf = exactLookup.get(normFull);
+          preview = rawDisplay;
+        } else if (tag === 'IMG') {
+          const src = (el as HTMLImageElement).currentSrc || el.getAttribute('src') || '';
+          const urlInfo = normalizeUrlForMatch(src);
+          if (urlInfo) {
+            matchedLeaf = urlLookup.get(urlInfo.fullClean) ?? urlLookup.get(urlInfo.pathname);
+            preview = src;
+          }
+        } else if (tag === 'A') {
+          const href = el.getAttribute('href') || '';
+          const urlInfo = normalizeUrlForMatch(href);
+          if (urlInfo) {
+            matchedLeaf = urlLookup.get(urlInfo.fullClean) ?? urlLookup.get(urlInfo.pathname);
+            preview = href;
+          }
+        }
+
+        // Fallback: normalized numbers/currency/percentages & date/relative-time on compact leaf text
+        if (!matchedLeaf && normFull && normFull.length <= 80 && el.childElementCount === 0) {
+          if (numericLookup.size > 0 && /\d/.test(rawDisplay)) {
+            const candidates = extractNumericCandidates(rawDisplay);
+            for (const cand of candidates) {
+              if (
+                cand.kind === 'exact-num' &&
+                Math.abs(cand.value) <= 10 &&
+                !/[¥$€£,.]/.test(rawDisplay)
+              ) {
+                continue;
+              }
+              const key = Math.round(cand.value * 10000) / 10000;
+              const hit = numericLookup.get(key);
+              if (hit) {
+                matchedLeaf = hit;
+                preview = rawDisplay;
+                break;
+              }
+            }
+          }
+
+          if (!matchedLeaf && timestampLeaves.length > 0) {
+            const windows = extractDateWindows(rawDisplay, nowMs);
+            if (windows.length > 0) {
+              for (const leaf of timestampLeaves) {
+                if (leaf.timestampMs === null) continue;
+                const hit = windows.some(
+                  (win) => leaf.timestampMs! >= win.startMs && leaf.timestampMs! <= win.endMs,
+                );
+                if (hit) {
+                  matchedLeaf = leaf;
+                  preview = rawDisplay;
+                  break;
+                }
+              }
             }
           }
         }
-      }
-    }
 
-    if (matchedLeaf) {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        seenElements.add(el);
-        results.push({
-          element: el,
-          jsonPath: matchedLeaf.path,
-          rawValue: matchedLeaf.rawValue,
-          textPreview: preview.slice(0, 40),
-        });
+        if (matchedLeaf) {
+          const rect = el.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            seenElements.add(el);
+            results.push({
+              element: el,
+              jsonPath: matchedLeaf.path,
+              rawValue: matchedLeaf.rawValue,
+              textPreview: preview.slice(0, 40),
+            });
+          }
+        }
       }
-    }
 
-    current = walker.nextNode();
+      if (el.shadowRoot && results.length < maxMatches) {
+        walkRoot(el.shadowRoot);
+      }
+
+      current = walker.nextNode();
+    }
   }
+
+  walkRoot(startNode);
 
   return results;
 }

@@ -241,4 +241,50 @@ describe('ApiIndex.traceValue', () => {
     expect(blankMatch.snapshot.ownText).toBe('');
     expect(blankMatch.matches).toEqual([]);
   });
+
+  it('disambiguates duplicate values even when items have 10+ leading metadata keys', () => {
+    const index = new ApiIndex(10);
+    const meta = {
+      id: 'm1',
+      tenantId: 1001,
+      orgId: 2002,
+      status: 1,
+      type: 2,
+      sort: 10,
+      version: 3,
+      createdAt: 1700000000,
+    };
+    index.addRecord(
+      makeRecord('wide-list', '/api/jobs', {
+        data: {
+          list: [
+            { ...meta, id: 'j1', title: '前端实习生', company: '星云智联', degree: '本科' },
+            { ...meta, id: 'j2', title: 'AI 应用全栈工程师', company: '深潜实验室', degree: '本科' },
+          ],
+        },
+      }),
+    );
+
+    const hits = index.traceElement(
+      makeSnapshot({
+        ownText: '本科',
+        contextText: 'AI 应用全栈工程师 深潜实验室 本科',
+      }),
+    );
+    expect(hits[0]?.jsonPath).toBe('$.data.list[1].degree');
+  });
+
+  it('handles failed records with null responseData without breaking tracing or eviction', () => {
+    const index = new ApiIndex(2);
+    index.addRecord({
+      ...makeRecord('err-1', '/api/fail', null, 1),
+      status: 0,
+      errorMessage: 'Network error',
+    });
+    index.addRecord(makeRecord('ok-1', '/api/ok', { title: '正常数据' }, 2));
+    expect(index.getRecords().map((r) => r.id)).toEqual(['ok-1', 'err-1']);
+    expect(index.traceValue('正常数据').matches[0]?.apiId).toBe('ok-1');
+    index.addRecord(makeRecord('ok-2', '/api/ok2', { title: '第二条' }, 3));
+    expect(index.getRecords().map((r) => r.id)).toEqual(['ok-2', 'ok-1']);
+  });
 });

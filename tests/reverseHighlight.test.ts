@@ -59,6 +59,30 @@ describe('reverseHighlight', () => {
     expect(matchedIds).toContain('t');
     expect(matchedIds).not.toContain('tiny');
   });
+
+  it('highlights matching elements inside open Shadow DOM while skipping overlay host', () => {
+    const leaves = flattenJson('api-shadow', {
+      targetRole: '全栈 / AI 应用开发',
+      uid: 'u_2026_09',
+    });
+
+    const host = document.createElement('div');
+    host.id = 'shadow-host';
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.innerHTML = `<span id="inside-shadow">全栈 / AI 应用开发</span>`;
+    document.body.appendChild(host);
+
+    const overlayHost = document.createElement('div');
+    overlayHost.id = 'dom2api-overlay-root';
+    const overlayShadow = overlayHost.attachShadow({ mode: 'open' });
+    overlayShadow.innerHTML = `<span>u_2026_09</span>`;
+    document.body.appendChild(overlayHost);
+
+    const matches = findMatchingDomNodes(document, leaves);
+    expect(matches).toHaveLength(1);
+    expect(matches[0]?.element.id).toBe('inside-shadow');
+    expect(matches[0]?.jsonPath).toBe('$.targetRole');
+  });
 });
 
 describe('filterLeavesByField', () => {

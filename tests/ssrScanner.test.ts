@@ -48,4 +48,31 @@ describe('ssrScanner', () => {
       document.body.innerHTML = '';
     }
   });
+
+  it('scans Remix context and Next.js App Router __next_f flight payloads safely', () => {
+    const win = window as unknown as Record<string, unknown>;
+    win.__remixContext = {
+      state: { loaderData: { root: { siteName: 'DOM2API Hub' } } },
+    };
+    win.__next_f = [
+      [1, '1:I["module-id"]\n4:{"articleTitle":"RSC 渲染数据溯源","views":1024}\n'],
+      [1, 'bad:not-json\n'],
+    ];
+
+    try {
+      const payloads = scanSsrPayloads(window, document);
+      const remix = payloads.find((p) => p.sourceName === 'window.__remixContext');
+      expect(remix?.data).toEqual({
+        state: { loaderData: { root: { siteName: 'DOM2API Hub' } } },
+      });
+
+      const flight = payloads.find((p) => p.sourceName === 'window.__next_f');
+      expect(flight?.data).toEqual({
+        '4': { articleTitle: 'RSC 渲染数据溯源', views: 1024 },
+      });
+    } finally {
+      delete win.__remixContext;
+      delete win.__next_f;
+    }
+  });
 });

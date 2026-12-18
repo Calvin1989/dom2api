@@ -1,3 +1,4 @@
+import { getBridgeTargetOrigin, sanitizeMockRules } from '../src/core/bridgeValidation';
 import { extractGraphqlOperation } from '../src/core/graphql';
 import {
   applyMockRules,
@@ -33,23 +34,23 @@ function getSafeOrigin(): string {
 }
 
 function loadCachedMocks(currentOrigin: string): MockRule[] {
+  if (!currentOrigin || currentOrigin === 'null') return [];
   try {
     const raw = window.localStorage.getItem(LOCAL_MOCK_CACHE_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return (parsed as MockRule[]).filter(
-      (r) => !r.scopeOrigin || r.scopeOrigin === currentOrigin,
-    );
+    return sanitizeMockRules(parsed).filter((r) => r.scopeOrigin === currentOrigin);
   } catch {
     return [];
   }
 }
 
 function persistCachedMocks(rules: MockRule[], currentOrigin: string): void {
+  if (!currentOrigin || currentOrigin === 'null') return;
   try {
+    // Only cache rules explicitly scoped to this origin so global rules never leak to host pages.
     const relevant = rules.filter(
-      (r) => r.enabled && (!r.scopeOrigin || r.scopeOrigin === currentOrigin),
+      (r) => r.enabled && Boolean(r.scopeOrigin) && r.scopeOrigin === currentOrigin,
     );
     if (relevant.length === 0) {
       window.localStorage.removeItem(LOCAL_MOCK_CACHE_KEY);
@@ -123,8 +124,21 @@ function tryParseJsonPayload(text: string, contentType: string): unknown | undef
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(abortError());
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 const LOCAL_MOCK_HEADERS: Record<string, string> = {
@@ -154,6 +168,8 @@ function buildCapturedRecord(opts: {
   responseData: unknown;
   mockRes?: ReturnType<typeof applyMockRules>;
   bypassedNetwork?: boolean;
+  errorMessage?: string;
+  nonJsonBody?: string;
 }): CapturedApiRecord {
   const { mockRes } = opts;
   const isMocked = Boolean(opts.bypassedNetwork || (mockRes && mockRes.appliedRuleIds.length > 0));
@@ -171,6 +187,8 @@ function buildCapturedRecord(opts: {
     requestBody: opts.requestBody,
     responseHeaders: opts.responseHeaders,
     responseData: opts.responseData,
+    ...(opts.errorMessage ? { errorMessage: opts.errorMessage } : {}),
+    ...(opts.nonJsonBody ? { nonJsonBody: opts.nonJsonBody } : {}),
     ...(isMocked
       ? {
           mocked: true,
@@ -219,7 +237,7 @@ export default defineContentScript({
           type: 'DOM2API_API_CAPTURED',
           payload: record,
         };
-        window.postMessage(msg, '*');
+        window.postMessage(msg, getBridgeTargetOrigin());
       } else {
         if (pendingBuffer.length >= MAX_PENDING_RECORDS) {
           pendingBuffer.shift();
@@ -275,7 +293,7 @@ export default defineContentScript({
           type: 'DOM2API_ROUTE_CHANGED',
           href: nextHref,
         };
-        window.postMessage(msg, '*');
+        window.postMessage(msg, getBridgeTargetOrigin());
         setTimeout(runSsrScan, 500);
       } catch {
         // Ignore navigation hook issues
@@ -316,7 +334,7 @@ export default defineContentScript({
           }
         }
       } else if (msg.type === 'DOM2API_SYNC_MOCKS' && Array.isArray(msg.payload)) {
-        activeMockRules = msg.payload;
+        activeMockRules = sanitizeMockRules(msg.payload);
         persistCachedMocks(activeMockRules, getSafeOrigin());
       }
     });
@@ -383,12 +401,12 @@ export default defineContentScript({
       const originNow = getSafeOrigin();
       const operationName = extractGraphqlOperation(url, method, requestBody) ?? undefined;
 
+      const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
       const bypassRule = findBypassRule(url, method, activeMockRules, originNow, operationName);
       if (bypassRule) {
-        const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
         if (signal?.aborted) throw abortError();
         const local = applyMockRules(url, method, null, activeMockRules, originNow, operationName);
-        if (local.delayMs > 0) await sleep(local.delayMs);
+        if (local.delayMs > 0) await sleepAbortable(local.delayMs, signal);
         if (signal?.aborted) throw abortError();
         const status = local.statusOverride ?? 200;
         try {
@@ -425,9 +443,31 @@ export default defineContentScript({
         ? getMatchingDelayMs(url, method, activeMockRules, originNow, operationName)
         : 0;
 
-      const response = await origFetch(input, init);
       if (plannedDelay > 0) {
-        await sleep(plannedDelay);
+        await sleepAbortable(plannedDelay, signal);
+      }
+
+      let response: Response;
+      try {
+        response = await origFetch(input, init);
+      } catch (err) {
+        emitRecord(
+          buildCapturedRecord({
+            source: 'fetch',
+            url,
+            pathname,
+            method,
+            status: 0,
+            durationMs: Math.round(performance.now() - startedAt),
+            operationName,
+            requestHeaders,
+            requestBody,
+            responseHeaders: {},
+            responseData: null,
+            errorMessage: err instanceof Error ? err.message : String(err),
+          }),
+        );
+        throw err;
       }
 
       const durationMs = Math.round(performance.now() - startedAt);
@@ -471,6 +511,28 @@ export default defineContentScript({
                 responseHeaders,
                 responseData: mockRes.dataModified ? mockRes.patchedData : (parsed ?? {}),
                 mockRes,
+                errorMessage:
+                  finalStatus >= 400
+                    ? `HTTP ${finalStatus}${response.statusText ? ` ${response.statusText}` : ''}`
+                    : undefined,
+              }),
+            );
+          } else if (response.status >= 400) {
+            emitRecord(
+              buildCapturedRecord({
+                source: 'fetch',
+                url,
+                pathname,
+                method,
+                status: response.status,
+                durationMs,
+                operationName,
+                requestHeaders,
+                requestBody,
+                responseHeaders,
+                responseData: null,
+                errorMessage: `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`,
+                nonJsonBody: rawText.slice(0, 2000) || undefined,
               }),
             );
           }
@@ -502,22 +564,45 @@ export default defineContentScript({
           .text()
           .then((rawText) => {
             const parsed = tryParseJsonPayload(rawText, contentType);
-            if (parsed === undefined) return;
-            emitRecord(
-              buildCapturedRecord({
-                source: 'fetch',
-                url,
-                pathname,
-                method,
-                status: response.status,
-                durationMs,
-                operationName,
-                requestHeaders,
-                requestBody,
-                responseHeaders,
-                responseData: parsed,
-              }),
-            );
+            if (parsed !== undefined) {
+              emitRecord(
+                buildCapturedRecord({
+                  source: 'fetch',
+                  url,
+                  pathname,
+                  method,
+                  status: response.status,
+                  durationMs,
+                  operationName,
+                  requestHeaders,
+                  requestBody,
+                  responseHeaders,
+                  responseData: parsed,
+                  errorMessage:
+                    response.status >= 400
+                      ? `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`
+                      : undefined,
+                }),
+              );
+            } else if (response.status >= 400) {
+              emitRecord(
+                buildCapturedRecord({
+                  source: 'fetch',
+                  url,
+                  pathname,
+                  method,
+                  status: response.status,
+                  durationMs,
+                  operationName,
+                  requestHeaders,
+                  requestBody,
+                  responseHeaders,
+                  responseData: null,
+                  errorMessage: `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`,
+                  nonJsonBody: rawText.slice(0, 2000) || undefined,
+                }),
+              );
+            }
           })
           .catch(() => {
             // Ignore aborted streams
@@ -536,6 +621,44 @@ export default defineContentScript({
     const origSend = xhrProto.send;
     const origAbort = xhrProto.abort;
     const xhrMetaMap = new WeakMap<XMLHttpRequest, XhrMeta>();
+    const hookedXhrs = new WeakSet<XMLHttpRequest>();
+    const XHR_SHADOWED_PROPS = [
+      'readyState',
+      'status',
+      'statusText',
+      'responseURL',
+      'responseText',
+      'response',
+      'getAllResponseHeaders',
+      'getResponseHeader',
+    ] as const;
+
+    const emitXhrNetworkFailure = (xhr: XMLHttpRequest, label: string) => {
+      const currentMeta = xhrMetaMap.get(xhr);
+      if (!currentMeta || currentMeta.handled || currentMeta.aborted) return;
+      currentMeta.handled = true;
+      emitRecord(
+        buildCapturedRecord({
+          source: 'xhr',
+          url: currentMeta.url,
+          pathname: currentMeta.pathname,
+          method: currentMeta.method,
+          status: 0,
+          durationMs: Math.round(performance.now() - currentMeta.startedAt),
+          operationName:
+            extractGraphqlOperation(
+              currentMeta.url,
+              currentMeta.method,
+              currentMeta.requestBody,
+            ) ?? undefined,
+          requestHeaders: currentMeta.requestHeaders,
+          requestBody: currentMeta.requestBody,
+          responseHeaders: {},
+          responseData: null,
+          errorMessage: label,
+        }),
+      );
+    };
 
     const answerXhrLocally = (
       xhr: XMLHttpRequest,
@@ -597,6 +720,17 @@ export default defineContentScript({
       username?: string | null,
       password?: string | null,
     ) {
+      for (const prop of XHR_SHADOWED_PROPS) {
+        if (Object.prototype.hasOwnProperty.call(this, prop)) {
+          Reflect.deleteProperty(this, prop);
+        }
+      }
+
+      const prevMeta = xhrMetaMap.get(this);
+      if (prevMeta?.delayTimer !== undefined) {
+        clearTimeout(prevMeta.delayTimer);
+      }
+
       const urlStr = typeof rawUrl === 'string' ? rawUrl : rawUrl.toString();
       const { url, pathname } = resolveUrlParts(urlStr);
       const meta: XhrMeta = {
@@ -610,104 +744,164 @@ export default defineContentScript({
       };
       xhrMetaMap.set(this, meta);
 
-      this.addEventListener('readystatechange', function onReadyStateChange() {
-        if (this.readyState !== 4) return;
-        const currentMeta = xhrMetaMap.get(this);
-        if (!currentMeta || currentMeta.handled || currentMeta.aborted) return;
-        currentMeta.handled = true;
+      if (!hookedXhrs.has(this)) {
+        hookedXhrs.add(this);
 
-        try {
-          if (
-            this.responseType === 'blob' ||
-            this.responseType === 'arraybuffer' ||
-            this.responseType === 'document'
-          ) {
-            return;
-          }
+        this.addEventListener('error', () => emitXhrNetworkFailure(this, 'Network error'));
+        this.addEventListener('timeout', () => emitXhrNetworkFailure(this, 'Request timed out'));
 
-          const originNow = getSafeOrigin();
-          const durationMs = Math.round(performance.now() - currentMeta.startedAt);
-          const responseHeaders = parseRawHeadersBlock(this.getAllResponseHeaders());
-          const contentType = responseHeaders['content-type'] ?? '';
-          const operationName =
-            extractGraphqlOperation(
+        this.addEventListener('readystatechange', function onReadyStateChange() {
+          if (this.readyState !== 4) return;
+          const currentMeta = xhrMetaMap.get(this);
+          if (!currentMeta || currentMeta.handled || currentMeta.aborted) return;
+          if (this.status === 0) return;
+          currentMeta.handled = true;
+
+          try {
+            if (
+              this.responseType === 'blob' ||
+              this.responseType === 'arraybuffer' ||
+              this.responseType === 'document'
+            ) {
+              return;
+            }
+
+            const originNow = getSafeOrigin();
+            const durationMs = Math.round(performance.now() - currentMeta.startedAt);
+            const responseHeaders = parseRawHeadersBlock(this.getAllResponseHeaders());
+            const contentType = responseHeaders['content-type'] ?? '';
+            const operationName =
+              extractGraphqlOperation(
+                currentMeta.url,
+                currentMeta.method,
+                currentMeta.requestBody,
+              ) ?? undefined;
+
+            let parsed: unknown;
+            let rawText = '';
+            if (this.responseType === 'json') {
+              if (this.response !== null && typeof this.response === 'object') {
+                parsed = this.response;
+              }
+            } else {
+              rawText = this.responseText ?? '';
+              parsed = tryParseJsonPayload(rawText, contentType);
+            }
+
+            const mayMock = hasCandidateMock(
               currentMeta.url,
               currentMeta.method,
-              currentMeta.requestBody,
-            ) ?? undefined;
-
-          let parsed: unknown;
-          if (this.responseType === 'json') {
-            if (this.response !== null && typeof this.response === 'object') {
-              parsed = this.response;
+              activeMockRules,
+              originNow,
+              operationName,
+            );
+            if (parsed === undefined && !mayMock) {
+              if (this.status >= 400) {
+                emitRecord(
+                  buildCapturedRecord({
+                    source: 'xhr',
+                    url: currentMeta.url,
+                    pathname: currentMeta.pathname,
+                    method: currentMeta.method,
+                    status: this.status,
+                    durationMs,
+                    operationName,
+                    requestHeaders: currentMeta.requestHeaders,
+                    requestBody: currentMeta.requestBody,
+                    responseHeaders,
+                    responseData: null,
+                    errorMessage: `HTTP ${this.status}${this.statusText ? ` ${this.statusText}` : ''}`,
+                    nonJsonBody: rawText.slice(0, 2000) || undefined,
+                  }),
+                );
+              }
+              return;
             }
-          } else {
-            parsed = tryParseJsonPayload(this.responseText ?? '', contentType);
-          }
 
-          const mayMock = hasCandidateMock(
-            currentMeta.url,
-            currentMeta.method,
-            activeMockRules,
-            originNow,
-            operationName,
-          );
-          if (parsed === undefined && !mayMock) return;
+            const mockRes = applyMockRules(
+              currentMeta.url,
+              currentMeta.method,
+              parsed ?? {},
+              activeMockRules,
+              originNow,
+              operationName,
+            );
+            const isMocked = mockRes.appliedRuleIds.length > 0;
+            if (parsed === undefined && !isMocked) {
+              if (this.status >= 400) {
+                emitRecord(
+                  buildCapturedRecord({
+                    source: 'xhr',
+                    url: currentMeta.url,
+                    pathname: currentMeta.pathname,
+                    method: currentMeta.method,
+                    status: this.status,
+                    durationMs,
+                    operationName,
+                    requestHeaders: currentMeta.requestHeaders,
+                    requestBody: currentMeta.requestBody,
+                    responseHeaders,
+                    responseData: null,
+                    errorMessage: `HTTP ${this.status}${this.statusText ? ` ${this.statusText}` : ''}`,
+                    nonJsonBody: rawText.slice(0, 2000) || undefined,
+                  }),
+                );
+              }
+              return;
+            }
 
-          const mockRes = applyMockRules(
-            currentMeta.url,
-            currentMeta.method,
-            parsed ?? {},
-            activeMockRules,
-            originNow,
-            operationName,
-          );
-          const isMocked = mockRes.appliedRuleIds.length > 0;
-          if (parsed === undefined && !isMocked) return;
+            const finalStatus = mockRes.statusOverride ?? this.status;
 
-          const finalStatus = mockRes.statusOverride ?? this.status;
-
-          if (mockRes.statusOverride !== undefined) {
-            Object.defineProperty(this, 'status', {
-              configurable: true,
-              get: () => finalStatus,
-            });
-          }
-
-          if (mockRes.dataModified) {
-            const patchedText = JSON.stringify(mockRes.patchedData);
-            if (this.responseType === '' || this.responseType === 'text') {
-              Object.defineProperty(this, 'responseText', {
+            if (mockRes.statusOverride !== undefined) {
+              Object.defineProperty(this, 'status', {
                 configurable: true,
-                get: () => patchedText,
+                get: () => finalStatus,
+              });
+              Object.defineProperty(this, 'statusText', {
+                configurable: true,
+                get: () => mockStatusText(finalStatus),
               });
             }
-            Object.defineProperty(this, 'response', {
-              configurable: true,
-              get: () => (this.responseType === 'json' ? mockRes.patchedData : patchedText),
-            });
-          }
 
-          emitRecord(
-            buildCapturedRecord({
-              source: 'xhr',
-              url: currentMeta.url,
-              pathname: currentMeta.pathname,
-              method: currentMeta.method,
-              status: finalStatus,
-              durationMs,
-              operationName,
-              requestHeaders: currentMeta.requestHeaders,
-              requestBody: currentMeta.requestBody,
-              responseHeaders,
-              responseData: mockRes.dataModified ? mockRes.patchedData : (parsed ?? {}),
-              mockRes,
-            }),
-          );
-        } catch {
-          // Never break page XHR callbacks
-        }
-      });
+            if (mockRes.dataModified) {
+              const patchedText = JSON.stringify(mockRes.patchedData);
+              if (this.responseType === '' || this.responseType === 'text') {
+                Object.defineProperty(this, 'responseText', {
+                  configurable: true,
+                  get: () => patchedText,
+                });
+              }
+              Object.defineProperty(this, 'response', {
+                configurable: true,
+                get: () => (this.responseType === 'json' ? mockRes.patchedData : patchedText),
+              });
+            }
+
+            emitRecord(
+              buildCapturedRecord({
+                source: 'xhr',
+                url: currentMeta.url,
+                pathname: currentMeta.pathname,
+                method: currentMeta.method,
+                status: finalStatus,
+                durationMs,
+                operationName,
+                requestHeaders: currentMeta.requestHeaders,
+                requestBody: currentMeta.requestBody,
+                responseHeaders,
+                responseData: mockRes.dataModified ? mockRes.patchedData : (parsed ?? {}),
+                mockRes,
+                errorMessage:
+                  finalStatus >= 400
+                    ? `HTTP ${finalStatus}${mockRes.statusOverride ? '' : this.statusText ? ` ${this.statusText}` : ''}`
+                    : undefined,
+              }),
+            );
+          } catch {
+            // Never break page XHR callbacks
+          }
+        });
+      }
 
       return username !== undefined || password !== undefined
         ? origOpen.call(this, method, urlStr, asyncFlag, username ?? null, password ?? null)
@@ -779,6 +973,6 @@ export default defineContentScript({
       channel: BRIDGE_CHANNEL,
       type: 'DOM2API_MAIN_READY',
     };
-    window.postMessage(mainReadyMsg, '*');
+    window.postMessage(mainReadyMsg, getBridgeTargetOrigin());
   },
 });

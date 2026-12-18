@@ -62,6 +62,30 @@ function buildParentPreview(
   return preview;
 }
 
+function buildSiblingNormValues(parentObj: unknown): string[] | undefined {
+  if (!parentObj || typeof parentObj !== 'object' || Array.isArray(parentObj)) {
+    return undefined;
+  }
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const val of Object.values(parentObj as Record<string, unknown>)) {
+    if (out.length >= 40) break;
+    if (
+      val === null ||
+      typeof val === 'string' ||
+      typeof val === 'number' ||
+      typeof val === 'boolean'
+    ) {
+      const valNorm = normalizeText(String(val));
+      if (!isGenericValue(valNorm) && valNorm.length >= 2 && !seen.has(valNorm)) {
+        seen.add(valNorm);
+        out.push(valNorm);
+      }
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 export function flattenJson(
   apiId: string,
   data: unknown,
@@ -97,6 +121,7 @@ export function flattenJson(
             : null;
       const timestampMs = parseBackendTimestamp(node);
       const urlInfo = typeof node === 'string' ? normalizeUrlForMatch(node) : null;
+      const siblingNormValues = buildSiblingNormValues(parentNode);
 
       leaves.push({
         apiId,
@@ -110,6 +135,7 @@ export function flattenJson(
         urlClean: urlInfo?.fullClean ?? null,
         urlPathname: urlInfo?.pathname ?? null,
         parentPreview: buildParentPreview(parentNode),
+        ...(siblingNormValues ? { siblingNormValues } : {}),
       });
       return;
     }
@@ -173,6 +199,7 @@ export class ApiIndex {
   private records: CapturedApiRecord[] = [];
   private recordMap = new Map<string, CapturedApiRecord>();
   private leavesByApi = new Map<string, JsonLeafEntry[]>();
+  private timestampLeavesByApi = new Map<string, JsonLeafEntry[]>();
   private exactMap = new Map<string, JsonLeafEntry[]>();
   private numericMap = new Map<number, JsonLeafEntry[]>();
   private urlMap = new Map<string, JsonLeafEntry[]>();
@@ -197,6 +224,7 @@ export class ApiIndex {
 
     const leaves = flattenJson(record.id, record.responseData);
     this.leavesByApi.set(record.id, leaves);
+    const tsLeaves: JsonLeafEntry[] = [];
 
     for (const leaf of leaves) {
       if (leaf.normalizedValue) pushTo(this.exactMap, leaf.normalizedValue, leaf);
@@ -205,6 +233,12 @@ export class ApiIndex {
       if (leaf.urlPathname && leaf.urlPathname !== leaf.urlClean) {
         pushTo(this.urlMap, leaf.urlPathname, leaf);
       }
+      if (leaf.timestampMs !== null) {
+        tsLeaves.push(leaf);
+      }
+    }
+    if (tsLeaves.length > 0) {
+      this.timestampLeavesByApi.set(record.id, tsLeaves);
     }
   }
 
@@ -214,6 +248,7 @@ export class ApiIndex {
     this.recordMap.delete(apiId);
     const leaves = this.leavesByApi.get(apiId) ?? [];
     this.leavesByApi.delete(apiId);
+    this.timestampLeavesByApi.delete(apiId);
 
     const exactKeys = new Set<string>();
     const numericKeys = new Set<number>();
@@ -239,6 +274,7 @@ export class ApiIndex {
     this.records = [];
     this.recordMap.clear();
     this.leavesByApi.clear();
+    this.timestampLeavesByApi.clear();
     this.exactMap.clear();
     this.numericMap.clear();
     this.urlMap.clear();
@@ -279,12 +315,22 @@ export class ApiIndex {
 
       let contextHits = 0;
       if (normContext.length > 0) {
-        for (const val of Object.values(leaf.parentPreview)) {
-          if (contextHits >= 3) break;
-          if (val === null || val === leaf.rawValue) continue;
-          const valNorm = normalizeText(String(val));
-          if (!isGenericValue(valNorm) && valNorm.length >= 2 && normContext.includes(valNorm)) {
-            contextHits++;
+        if (leaf.siblingNormValues) {
+          for (const valNorm of leaf.siblingNormValues) {
+            if (contextHits >= 3) break;
+            if (valNorm === leaf.normalizedValue) continue;
+            if (normContext.includes(valNorm)) {
+              contextHits++;
+            }
+          }
+        } else {
+          for (const val of Object.values(leaf.parentPreview)) {
+            if (contextHits >= 3) break;
+            if (val === null || val === leaf.rawValue) continue;
+            const valNorm = normalizeText(String(val));
+            if (!isGenericValue(valNorm) && valNorm.length >= 2 && normContext.includes(valNorm)) {
+              contextHits++;
+            }
           }
         }
       }
@@ -324,12 +370,20 @@ export class ApiIndex {
       }
     };
 
-    const textSources: Array<{ text: string; weight: number; label: string }> = [
+    const rawSources: Array<{ text: string; weight: number; label: string }> = [
       { text: snapshot.ownText, weight: 0, label: '文字' },
       { text: snapshot.textContent, weight: -2, label: '元素内的文字' },
       { text: snapshot.inputValue, weight: 0, label: '输入框的值' },
       { text: snapshot.ariaLabel, weight: -3, label: 'aria-label / title' },
-    ].filter((item) => item.text.trim().length > 0);
+    ];
+    const seenNormSources = new Set<string>();
+    const textSources: Array<{ text: string; weight: number; label: string }> = [];
+    for (const item of rawSources) {
+      const norm = normalizeText(item.text);
+      if (!norm || seenNormSources.has(norm)) continue;
+      seenNormSources.add(norm);
+      textSources.push(item);
+    }
 
     // 1. URL matching (imgSrc / href)
     for (const rawUrl of [snapshot.imgSrc, snapshot.href]) {
@@ -385,18 +439,20 @@ export class ApiIndex {
       // 2c. Date / relative time window match
       const dateWindows = extractDateWindows(src.text, nowMs);
       if (dateWindows.length > 0) {
-        for (const leaf of this.allLeaves()) {
-          if (leaf.timestampMs === null) continue;
-          for (const win of dateWindows) {
-            if (leaf.timestampMs >= win.startMs && leaf.timestampMs <= win.endMs) {
-              recordCandidate(
-                leaf,
-                'date',
-                85 + src.weight,
-                src.text.trim(),
-                `“${win.label}” 和时间值 {raw} 对得上`,
-              );
-              break;
+        for (const tsLeaves of this.timestampLeavesByApi.values()) {
+          for (const leaf of tsLeaves) {
+            if (leaf.timestampMs === null) continue;
+            for (const win of dateWindows) {
+              if (leaf.timestampMs >= win.startMs && leaf.timestampMs <= win.endMs) {
+                recordCandidate(
+                  leaf,
+                  'date',
+                  85 + src.weight,
+                  src.text.trim(),
+                  `“${win.label}” 和时间值 {raw} 对得上`,
+                );
+                break;
+              }
             }
           }
         }

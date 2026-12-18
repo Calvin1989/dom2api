@@ -17,6 +17,7 @@ import { ApiListView } from './components/ApiListView';
 import { CodeExportModal } from './components/CodeExportModal';
 import { MockView, emptyDraft, type MockDraft } from './components/MockView';
 import { TraceView } from './components/TraceView';
+import { useI18n } from './i18nContext';
 
 type Panel = 'trace' | 'apis' | 'mock';
 type ThemeMode = 'light' | 'dark';
@@ -33,6 +34,13 @@ const MAX_APIS = 150;
 type Port = ReturnType<typeof browser.tabs.connect>;
 
 async function getCurrentTab(): Promise<Browser.tabs.Tab | undefined> {
+  const param = new URLSearchParams(window.location.search).get('tabId');
+  if (param) {
+    const parsed = Number(param);
+    if (Number.isInteger(parsed) && parsed > 0) {
+      return { id: parsed } as Browser.tabs.Tab;
+    }
+  }
   const tabs = await browser.tabs.query({ active: true, currentWindow: true });
   return tabs[0];
 }
@@ -67,6 +75,7 @@ function sameTarget(a: HighlightTarget | null, b: HighlightTarget): boolean {
 }
 
 export default function App() {
+  const { locale, toggleLocale, t } = useI18n();
   const [theme, setTheme] = useState<ThemeMode>(initialTheme);
   const [tabId, setTabId] = useState<number | null>(null);
   const [connected, setConnected] = useState(true);
@@ -344,12 +353,12 @@ export default function App() {
     const el = tabRefs.current[panel];
     if (!el) return;
     setTabIndicator({ left: el.offsetLeft, width: el.offsetWidth });
-  }, [panel, apis.length, rulesHere, mockPaused]);
+  }, [panel, apis.length, rulesHere, mockPaused, locale]);
 
   const tabs: Array<[Panel, string, string | null]> = [
-    ['trace', '查来源', null],
-    ['apis', '接口', apis.length > 0 ? String(apis.length) : null],
-    ['mock', 'Mock', !mockPaused && rulesHere > 0 ? String(rulesHere) : null],
+    ['trace', t('app.tab.trace'), null],
+    ['apis', t('app.tab.apis'), apis.length > 0 ? String(apis.length) : null],
+    ['mock', t('app.tab.mock'), !mockPaused && rulesHere > 0 ? String(rulesHere) : null],
   ];
 
   return (
@@ -409,11 +418,11 @@ export default function App() {
               disabled={!connected}
               onClick={() => void togglePicker()}
               className={`btn h-7 px-2 text-[11.5px] ${pickerActive ? 'btn-primary' : ''}`}
-              title={pickerActive ? '去网页上点一下，Esc 退出' : '选取网页上的元素（Alt+Shift+D）'}
+              title={pickerActive ? t('app.picking.title') : t('app.pick.title')}
               aria-pressed={pickerActive}
             >
               <SquareMousePointer />
-              <span>{pickerActive ? '选取中' : '选取'}</span>
+              <span>{pickerActive ? t('app.picking') : t('app.pick')}</span>
             </button>
 
             {connected && apis.length > 0 && (
@@ -421,18 +430,27 @@ export default function App() {
                 type="button"
                 className="btn btn-ghost btn-icon h-7 w-7"
                 onClick={() => void clearApis()}
-                title="清空本页记录的接口"
-                aria-label="清空本页记录的接口"
+                title={t('app.clearApis')}
+                aria-label={t('app.clearApis')}
               >
                 <Trash2 />
               </button>
             )}
             <button
               type="button"
+              className="btn btn-ghost h-7 px-1.5 font-mono text-[11px]"
+              onClick={toggleLocale}
+              title={t('app.lang.title')}
+              aria-label={t('app.lang.aria')}
+            >
+              {t('app.lang.button')}
+            </button>
+            <button
+              type="button"
               className="btn btn-ghost btn-icon h-7 w-7"
-              onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-              title={theme === 'light' ? '切换深色' : '切换浅色'}
-              aria-label="切换深浅色"
+              onClick={() => setTheme((th) => (th === 'light' ? 'dark' : 'light'))}
+              title={theme === 'light' ? t('app.theme.toDark') : t('app.theme.toLight')}
+              aria-label={t('app.theme.aria')}
             >
               {theme === 'light' ? <Moon /> : <Sun />}
             </button>
@@ -441,19 +459,19 @@ export default function App() {
 
         {pickerActive && (
           <div className="motion-banner border-t border-[var(--trace-border)] bg-[var(--trace-soft)] px-3 py-1.5 text-[11.5px] text-[var(--trace-ink)]">
-            去网页上点击任意文字或数字。按住 Shift 可连续选取，Esc 退出。
+            {t('app.banner.picking')}
           </div>
         )}
 
         {connected && !mockPaused && mockedOnPage > 0 && (
           <div className="motion-banner flex items-center gap-2 border-t border-[var(--mock-border)] bg-[var(--mock-soft)] px-3 py-1.5 text-[11.5px] text-[var(--mock-ink)]">
-            <span className="min-w-0 flex-1">本页有 {mockedOnPage} 个请求使用了 Mock 数据</span>
+            <span className="min-w-0 flex-1">{t('app.banner.mocked', { count: mockedOnPage })}</span>
             <button
               type="button"
               className="font-semibold underline-offset-2 hover:underline"
               onClick={() => void setPaused(true)}
             >
-              暂停 Mock
+              {t('app.banner.pauseMock')}
             </button>
           </div>
         )}
@@ -463,14 +481,13 @@ export default function App() {
         {!connected ? (
           <div className="p-3">
             <div className="card p-4">
-              <p className="text-[13px] font-semibold">这个页面还没接上监听</p>
+              <p className="text-[13px] font-semibold">{t('app.disconnected.title')}</p>
               <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--ink-2)]">
-                如果页面是在安装插件前打开的，刷新一次即可开始抓包。
-                <code className="font-mono text-[11px]">chrome://</code> 内置页或扩展商店受系统限制不允许读取。
+                {t('app.disconnected.desc')}
               </p>
               <button type="button" className="btn btn-ink mt-3.5" onClick={() => void reloadPage()}>
                 <RefreshCw />
-                <span>刷新页面</span>
+                <span>{t('app.reloadPage')}</span>
               </button>
             </div>
           </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ChevronRight, Crosshair, RefreshCw, Search, SquareMousePointer } from 'lucide-react';
 import type { CapturedApiRecord, ElementSnapshot, TraceMatch } from '../../../src/core/types';
+import { formatMatchReason } from '../../../src/core/i18n';
 import { toFieldPattern } from '../../../src/core/reverseHighlight';
 import {
   FieldActions,
@@ -16,6 +17,7 @@ import {
   shortPath,
 } from './ui';
 import type { HighlightTarget } from '../App';
+import { useI18n } from '../i18nContext';
 
 interface TraceViewProps {
   element: ElementSnapshot | null;
@@ -73,6 +75,7 @@ function ValueTraceBar({
   element: ElementSnapshot | null;
   onTraceValue: (query: string) => void;
 }) {
+  const { t } = useI18n();
   const [query, setQuery] = useState(element?.manual ? element.ownText : '');
 
   useEffect(() => {
@@ -96,23 +99,24 @@ function ValueTraceBar({
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="输入值直接反查，如 15k、订单号、文案..."
+          placeholder={t('trace.searchPlaceholder')}
           className="field h-[28px] pl-8 text-[11.5px]"
-          aria-label="按值直接反查接口"
+          aria-label={t('trace.searchAria')}
         />
       </div>
       <button type="submit" disabled={!query.trim()} className="btn h-[28px] shrink-0 px-2.5 text-[11.5px]">
-        反查
+        {t('trace.searchBtn')}
       </button>
     </form>
   );
 }
 
 function SourceBadge({ element }: { element: ElementSnapshot }) {
+  const { t } = useI18n();
   if (element.manual) {
     return (
       <span className="shrink-0 rounded bg-[var(--trace-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--trace-ink)]">
-        按值查询
+        {t('trace.mode.value')}
       </span>
     );
   }
@@ -141,6 +145,7 @@ function PickPrompt({
   onViewAllApis,
   onReloadPage,
 }: TraceViewProps) {
+  const { t } = useI18n();
   const recent = apis.slice(0, 6);
 
   return (
@@ -148,10 +153,10 @@ function PickPrompt({
       {/* Focused Hero Card */}
       <section className="card p-4">
         <p className="text-[14px] font-semibold tracking-tight text-[var(--ink)]">
-          {pickerActive ? '去网页上点击任意元素' : '选取网页元素，反查来源接口'}
+          {pickerActive ? t('trace.hero.titlePicking') : t('trace.hero.title')}
         </p>
         <p className="mt-1 text-[12px] leading-relaxed text-[var(--ink-2)]">
-          点选页面上的文字、价格、百分比或时间，自动定位对应 API 与 JSONPath。
+          {t('trace.hero.desc')}
         </p>
 
         <button
@@ -160,11 +165,14 @@ function PickPrompt({
           onClick={onStartPicker}
         >
           <SquareMousePointer />
-          <span>{pickerActive ? '正在选取 · 去点击网页任意内容' : '选取网页元素'}</span>
+          <span>{pickerActive ? t('trace.hero.btnPicking') : t('trace.hero.btn')}</span>
         </button>
 
         <p className="mt-2.5 text-center text-[11px] text-[var(--ink-3)]">
-          快捷键 Alt+Shift+D · 按住 Shift 可连续选取
+          {t('trace.hero.shortcut')}
+        </p>
+        <p className="mt-1.5 text-center text-[10.5px] text-[var(--ink-3)]">
+          {t('trace.hero.boundaries')}
         </p>
       </section>
 
@@ -172,13 +180,13 @@ function PickPrompt({
       {recent.length > 0 ? (
         <section className="space-y-1.5">
           <div className="flex items-center justify-between px-0.5">
-            <span className="section-title">本页已捕获 ({apis.length})</span>
+            <span className="section-title">{t('trace.recent.title', { count: apis.length })}</span>
             <button
               type="button"
               onClick={onViewAllApis}
               className="inline-flex items-center gap-0.5 text-[11.5px] font-medium text-[var(--trace-ink)] hover:underline"
             >
-              <span>查看全部</span>
+              <span>{t('trace.recent.viewAll')}</span>
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -201,7 +209,7 @@ function PickPrompt({
                     {api.mocked && <span className="tag tag-mock h-[18px] px-1.5 text-[10px]">Mock</span>}
                     {!isSsr && <StatusText status={api.status} />}
                     <span className="w-9 shrink-0 text-right font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
-                      {isSsr ? '首屏' : formatMs(api.durationMs)}
+                      {isSsr ? t('ui.ssrBadge') : formatMs(api.durationMs)}
                     </span>
                   </button>
                 </li>
@@ -211,13 +219,13 @@ function PickPrompt({
         </section>
       ) : (
         <div className="px-1 text-center text-[11.5px] text-[var(--ink-3)]">
-          暂未捕获到请求，若页面在安装前已打开可{' '}
+          {t('trace.empty.prefix')}
           <button
             type="button"
             className="font-medium text-[var(--trace-ink)] hover:underline"
             onClick={onReloadPage}
           >
-            刷新页面
+            {t('trace.empty.reload')}
           </button>
         </div>
       )}
@@ -231,7 +239,8 @@ function NoMatch({
   onStartPicker,
   onReloadPage,
 }: TraceViewProps & { element: ElementSnapshot }) {
-  const text = element.ownText || element.textContent || element.imgSrc || element.href || '（空元素）';
+  const { t } = useI18n();
+  const text = element.ownText || element.textContent || element.imgSrc || element.href || t('trace.emptyElement');
   return (
     <div className="motion-enter p-3">
       <div className="card p-3.5">
@@ -240,28 +249,29 @@ function NoMatch({
           <span className="min-w-0 flex-1 text-[13px] font-semibold break-words">{text}</span>
         </div>
 
-        <p className="mt-3 text-[12.5px] font-semibold">在已记录的 {apis.length} 条数据里没找到它</p>
+        <p className="mt-3 text-[12.5px] font-semibold">{t('trace.noMatch.title', { count: apis.length })}</p>
         {element.manual ? (
           <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[12px] leading-relaxed text-[var(--ink-2)]">
-            <li>支持按原值（如订单号/文案）或格式化值（如 15k、94.6%、¥2,580、URL）反查。</li>
-            <li>返回它的请求可能还没触发，或在安装插件前已发出，可触发操作或刷新页面重试。</li>
+            <li>{t('trace.noMatch.manual1')}</li>
+            <li>{t('trace.noMatch.manual2')}</li>
           </ul>
         ) : (
           <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[12px] leading-relaxed text-[var(--ink-2)]">
-            <li>可能是前端写死的文案，或服务端直出 HTML 文本。</li>
-            <li>返回它的请求可能发生在插件生效前，可刷新页面重试。</li>
-            <li>前端经过多字段拼接计算时，也可能无法直接反推。</li>
+            <li>{t('trace.noMatch.dom1')}</li>
+            <li>{t('trace.noMatch.dom2')}</li>
+            <li>{t('trace.noMatch.dom3')}</li>
+            <li>{t('trace.noMatch.dom4')}</li>
           </ul>
         )}
 
         <div className="mt-3.5 flex gap-2">
           <button type="button" className="btn flex-1" onClick={onReloadPage}>
             <RefreshCw />
-            <span>刷新页面</span>
+            <span>{t('app.reloadPage')}</span>
           </button>
           <button type="button" className="btn btn-ink flex-1" onClick={onStartPicker}>
             <Crosshair />
-            <span>换一个选</span>
+            <span>{t('trace.noMatch.pickAnother')}</span>
           </button>
         </div>
       </div>
@@ -279,6 +289,7 @@ function TraceResult({
   onMockMatch,
   onInspectApi,
 }: TraceViewProps & { element: ElementSnapshot }) {
+  const { locale, t } = useI18n();
   const top = matches[0]!;
   const others = matches.slice(1);
   const confident = top.score >= CONFIDENT_SCORE;
@@ -306,7 +317,7 @@ function TraceResult({
             </span>
           </div>
           <span className={`tag shrink-0 ${confident ? 'tag-ok' : 'tag-trace'}`}>
-            {confident ? '最佳匹配' : '可能来源'}
+            {confident ? t('trace.badge.best') : t('trace.badge.possible')}
           </span>
         </div>
 
@@ -328,7 +339,7 @@ function TraceResult({
               onClick={() => onInspectApi(top.apiId)}
               className="inline-flex shrink-0 items-center gap-0.5 text-[11.5px] font-medium text-[var(--trace-ink)] hover:underline"
             >
-              <span>查看响应</span>
+              <span>{t('trace.inspectResponse')}</span>
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -346,7 +357,7 @@ function TraceResult({
           <PathCopyBar path={top.jsonPath} />
 
           <div className="flex items-baseline justify-between gap-3 px-0.5 pt-0.5 text-[11.5px]">
-            <span className="shrink-0 text-[var(--ink-3)]">接口原值</span>
+            <span className="shrink-0 text-[var(--ink-3)]">{t('trace.rawValue')}</span>
             <code
               className="min-w-0 break-all font-mono font-semibold text-[var(--trace-ink)]"
               title={rawDisplay}
@@ -357,8 +368,8 @@ function TraceResult({
         </div>
 
         <div className="flex items-center justify-between gap-2 text-[11.5px] text-[var(--ink-2)]">
-          <span className="min-w-0 truncate">{top.matchReason}</span>
-          {isSsr && <span className="shrink-0 text-[var(--ink-3)]">首屏内嵌（不可 Mock）</span>}
+          <span className="min-w-0 truncate">{formatMatchReason(top, locale)}</span>
+          {isSsr && <span className="shrink-0 text-[var(--ink-3)]">{t('trace.ssrImmutable')}</span>}
         </div>
 
         <FieldActions
@@ -373,7 +384,7 @@ function TraceResult({
 
       {/* Sibling Context Card */}
       {filled.length > 1 && (
-        <Pane title="同条数据里的其他字段" count={siblings.length}>
+        <Pane title={t('trace.siblings.title')} count={siblings.length}>
           <dl className="kv">
             {filled.map(([k, v]) => {
               const isSelf = k === selfKey;
@@ -403,14 +414,16 @@ function TraceResult({
             })}
           </dl>
           {emptyCount > 0 && (
-            <p className="mt-1.5 text-[11px] text-[var(--ink-3)]">另有 {emptyCount} 个空字段未显示</p>
+            <p className="mt-1.5 text-[11px] text-[var(--ink-3)]">
+              {t('trace.siblings.empty', { count: emptyCount })}
+            </p>
           )}
         </Pane>
       )}
 
       {/* Alternative Matches */}
       {others.length > 0 && (
-        <Pane title="其他可能来源" count={others.length} defaultOpen={!confident}>
+        <Pane title={t('trace.others.title')} count={others.length} defaultOpen={!confident}>
           <ul className="-m-3 divide-y divide-[var(--line)]">
             {others.map((m) => (
               <OtherMatch
@@ -445,6 +458,7 @@ function OtherMatch({
   onOpenCode: (apiId: string) => void;
   onMockMatch: (match: TraceMatch) => void;
 }) {
+  const { locale } = useI18n();
   const [open, setOpen] = useState(false);
   const isSsr = match.source === 'ssr';
   return (
@@ -471,7 +485,7 @@ function OtherMatch({
       <div className="collapse-grid" data-open={open} inert={!open}>
         <div className="collapse-inner">
           <div className="bg-[var(--paper)] px-3 py-2.5">
-            <p className="text-[11.5px] text-[var(--ink-2)]">{match.matchReason}</p>
+            <p className="text-[11.5px] text-[var(--ink-2)]">{formatMatchReason(match, locale)}</p>
             <FieldActions
               className="mt-2"
               path={match.jsonPath}

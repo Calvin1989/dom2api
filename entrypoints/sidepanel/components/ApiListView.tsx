@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ArrowLeft, Code2, FilePenLine, ScanSearch, Search } from 'lucide-react';
 import { detectBusinessError, type BusinessError } from '../../../src/core/businessStatus';
+import { isSensitiveHeader, redactHeaderValue } from '../../../src/core/codegen';
 import { toFieldPattern } from '../../../src/core/reverseHighlight';
 import type { CapturedApiRecord } from '../../../src/core/types';
 import { JsonTree } from './JsonTree';
@@ -16,6 +17,7 @@ import {
   hostOf,
 } from './ui';
 import type { HighlightTarget } from '../App';
+import { useI18n } from '../i18nContext';
 
 interface ApiListViewProps {
   apis: CapturedApiRecord[];
@@ -53,7 +55,9 @@ function buildSearchText(api: CapturedApiRecord, name: string): string {
   } catch {
     // Ignore non-serializable payloads
   }
-  return `${api.url}\n${name}\n${bodyStr}`.toLowerCase();
+  const errStr = api.errorMessage ?? '';
+  const nonJsonStr = api.nonJsonBody ?? '';
+  return `${api.url}\n${name}\n${errStr}\n${nonJsonStr}\n${bodyStr}`.toLowerCase();
 }
 
 function toRow(api: CapturedApiRecord): Row {
@@ -79,7 +83,10 @@ function toRow(api: CapturedApiRecord): Row {
   } catch {
     // relative or malformed URL
   }
-  const extra = query || (api.requestBody ? ` ${api.requestBody.replace(/\s+/g, ' ')}` : '');
+  const extra =
+    query ||
+    (api.requestBody ? ` ${api.requestBody.replace(/\s+/g, ' ')}` : '') ||
+    (api.errorMessage ? ` · ${api.errorMessage}` : '');
   const name = api.operationName ?? last;
   return {
     api,
@@ -91,7 +98,18 @@ function toRow(api: CapturedApiRecord): Row {
   };
 }
 
+const rowCache = new WeakMap<CapturedApiRecord, Row>();
+
+function getCachedRow(api: CapturedApiRecord): Row {
+  const cached = rowCache.get(api);
+  if (cached) return cached;
+  const created = toRow(api);
+  rowCache.set(api, created);
+  return created;
+}
+
 export function ApiListView(props: ApiListViewProps) {
+  const { t } = useI18n();
   const { apis, selectedApiId, onSelectApiId } = props;
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -100,7 +118,7 @@ export function ApiListView(props: ApiListViewProps) {
   const setOpenId = onSelectApiId ?? setLocalOpenId;
   const listScroll = useRef(0);
 
-  const rows = useMemo(() => apis.map(toRow), [apis]);
+  const rows = useMemo(() => apis.map(getCachedRow), [apis]);
   const failedCount = rows.filter((r) => r.failed).length;
   const mockedCount = apis.filter((a) => a.mocked).length;
 
@@ -129,9 +147,12 @@ export function ApiListView(props: ApiListViewProps) {
     return (
       <div className="p-3">
         <div className="card p-5 text-center">
-          <p className="text-[13px] font-semibold">还没有记录到请求</p>
+          <p className="text-[13px] font-semibold">{t('apis.empty.title')}</p>
           <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--ink-2)]">
-            在网页上翻页、搜索或刷新，Fetch / XHR / GraphQL 请求与首屏 SSR 数据会出现在这里。
+            {t('apis.empty.desc')}
+          </p>
+          <p className="mt-1.5 text-[11px] text-[var(--ink-3)]">
+            {t('apis.empty.boundaries')}
           </p>
         </div>
       </div>
@@ -139,9 +160,9 @@ export function ApiListView(props: ApiListViewProps) {
   }
 
   const filters: Array<[Filter, string, number]> = [
-    ['all', '全部', apis.length],
-    ['failed', '失败', failedCount],
-    ['mocked', 'Mock', mockedCount],
+    ['all', t('apis.filter.all'), apis.length],
+    ['failed', t('apis.filter.failed'), failedCount],
+    ['mocked', t('apis.filter.mocked'), mockedCount],
   ];
 
   return (
@@ -153,11 +174,11 @@ export function ApiListView(props: ApiListViewProps) {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="过滤接口或返回字段..."
+            placeholder={t('apis.searchPlaceholder')}
             className="field h-[28px] pl-8 text-[11.5px]"
           />
         </div>
-        <div className="seg-track grid-cols-3 shrink-0" role="radiogroup" aria-label="筛选">
+        <div className="seg-track grid-cols-3 shrink-0" role="radiogroup" aria-label={t('apis.filter.aria')}>
           {filters.map(([key, label, n]) => (
             <button
               key={key}
@@ -184,7 +205,7 @@ export function ApiListView(props: ApiListViewProps) {
       <div className="p-3">
         {visible.length === 0 ? (
           <div className="card p-5 text-center text-[12px] text-[var(--ink-2)]">
-            没有符合条件的请求。
+            {t('apis.noResults')}
           </div>
         ) : (
           <ul className="card divide-y divide-[var(--line)] overflow-hidden">
@@ -207,6 +228,7 @@ export function ApiListView(props: ApiListViewProps) {
 }
 
 function ApiRow({ row, onOpen }: { row: Row; onOpen: () => void }) {
+  const { t } = useI18n();
   const { api, name, detail, businessError, failed } = row;
   const isSsr = api.source === 'ssr';
   const marker = failed ? 'var(--bad)' : api.mocked ? 'var(--mock)' : 'transparent';
@@ -228,11 +250,13 @@ function ApiRow({ row, onOpen }: { row: Row; onOpen: () => void }) {
           {api.mocked && <span className="tag tag-mock h-[18px] px-1.5 text-[10px]">Mock</span>}
           {!isSsr && <StatusText status={api.status} />}
           <span className="w-10 shrink-0 text-right font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
-            {isSsr ? '首屏' : formatMs(api.durationMs)}
+            {isSsr ? t('ui.ssrBadge') : formatMs(api.durationMs)}
           </span>
         </div>
         <div className="mt-0.5 flex items-baseline gap-2 pl-[50px] text-[11px]">
-          <span className="min-w-0 flex-1 truncate font-mono text-[var(--ink-3)]">{detail}</span>
+          <span className="min-w-0 flex-1 truncate font-mono text-[var(--ink-3)]">
+            {isSsr ? t('apis.ssrDetail') : detail}
+          </span>
           {businessError && (
             <span className="shrink-0 font-mono font-medium text-[var(--bad)]" title={businessError.message}>
               code {String(businessError.code)}
@@ -254,6 +278,7 @@ function ApiDetail({
   onMockField,
   onMockWholeResponse,
 }: Omit<ApiListViewProps, 'apis'> & { row: Row; onBack: () => void }) {
+  const { t } = useI18n();
   const { api, name, businessError } = row;
   const [tab, setTab] = useState<'preview' | 'request'>('preview');
   const [selected, setSelected] = useState<{ path: string; value: unknown } | null>(null);
@@ -270,7 +295,7 @@ function ApiDetail({
       <div className="sticky top-0 z-10 flex h-9 items-center gap-1.5 border-b border-[var(--line)] bg-[var(--surface)] px-2">
         <button type="button" className="btn btn-ghost h-7 px-2" onClick={onBack}>
           <ArrowLeft />
-          <span>全部请求</span>
+          <span>{t('apis.backAll')}</span>
         </button>
         <span className="h-3.5 w-px bg-[var(--line)]" />
         <span className="min-w-0 flex-1 truncate font-mono text-[12px] font-semibold">{name}</span>
@@ -290,34 +315,46 @@ function ApiDetail({
             <WrappedPath path={api.pathname} />
           </div>
 
+          {api.errorMessage && (
+            <p className="rounded-md bg-[var(--bad-soft)] px-2.5 py-1.5 text-[11.5px] text-[var(--bad)]">
+              {t('apis.requestFailed', { error: api.errorMessage })}
+            </p>
+          )}
+
           {businessError && (
             <p className="rounded-md bg-[var(--bad-soft)] px-2.5 py-1.5 text-[11.5px] text-[var(--bad)]">
-              HTTP 是 {api.status}，但返回 JSON 里的 code 是 {String(businessError.code)}
+              {t('apis.businessErr', { status: api.status, code: String(businessError.code) })}
               {businessError.message ? `：${businessError.message}` : ''}
             </p>
           )}
 
           {api.mocked && (
             <p className="rounded-md bg-[var(--mock-soft)] px-2.5 py-1.5 text-[11.5px] text-[var(--mock-ink)]">
-              {api.mockBypassedNetwork ? '本地 Mock 直接返回（未发真实请求）' : '本次响应已被 Mock 修改'}
-              {api.mockDelayMs ? ` · 延迟 ${formatMs(api.mockDelayMs)}` : ''}
+              {api.mockBypassedNetwork ? t('apis.mockBypassed') : t('apis.mockModified')}
+              {api.mockDelayMs ? t('apis.mockDelay', { delay: formatMs(api.mockDelayMs) }) : ''}
             </p>
           )}
 
           <div className="actionbar">
-            <button type="button" aria-pressed={wholeOn} onClick={() => onHighlight(api.id)} title="在网页上框出这个请求渲染的所有内容">
-              <ScanSearch />
-              <span>{wholeOn ? `已标 ${highlightCount ?? 0} 处` : '页面标出'}</span>
-            </button>
-            {!isSsr && (
-              <button type="button" className="is-mock" onClick={() => onMockWholeResponse(api)} title="以这次的返回为底稿，改整个响应">
-                <FilePenLine />
-                <span>改响应</span>
+            {api.responseData !== null && (
+              <button type="button" aria-pressed={wholeOn} onClick={() => onHighlight(api.id)} title={t('apis.highlightWholeTitle')}>
+                <ScanSearch />
+                <span>
+                  {wholeOn
+                    ? t('ui.highlightedCount', { count: highlightCount ?? 0 })
+                    : t('ui.highlight')}
+                </span>
               </button>
             )}
-            <button type="button" onClick={() => onOpenCode(api.id)} title="请求代码与 TS 类型">
+            {!isSsr && (
+              <button type="button" className="is-mock" onClick={() => onMockWholeResponse(api)} title={t('apis.editWholeTitle')}>
+                <FilePenLine />
+                <span>{t('apis.editWhole')}</span>
+              </button>
+            )}
+            <button type="button" onClick={() => onOpenCode(api.id)} title={t('ui.codeActionTitle')}>
               <Code2 />
-              <span>代码</span>
+              <span>{t('ui.code')}</span>
             </button>
           </div>
         </section>
@@ -327,8 +364,8 @@ function ApiDetail({
           <div className="flex items-end gap-5 border-b border-[var(--line)] px-3 pt-1.5" role="tablist">
             {(
               [
-                ['preview', '返回数据'],
-                ['request', '请求信息'],
+                ['preview', t('apis.tab.response')],
+                ['request', t('apis.tab.request')],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -348,41 +385,56 @@ function ApiDetail({
             ))}
             {tab === 'preview' && (
               <span className="ml-auto pb-1.5">
-                <CopyButton text={JSON.stringify(api.responseData, null, 2)} label="复制 JSON" className="btn btn-ghost h-6 px-1.5 text-[11px]" />
+                <CopyButton text={JSON.stringify(api.responseData, null, 2)} label={t('apis.copyJson')} className="btn btn-ghost h-6 px-1.5 text-[11px]" />
               </span>
             )}
           </div>
 
           {tab === 'preview' ? (
-            <>
-              <div className="border-b border-[var(--line)] bg-[var(--raised)] p-2.5">
-                {selected ? (
-                  <div key={selected.path} className="motion-enter space-y-2">
-                    <PathCopyBar path={selected.path} />
-                    <div className="flex items-baseline justify-between gap-2 px-0.5 text-[11.5px]">
-                      <span className="shrink-0 text-[var(--ink-3)]">选中值</span>
-                      <code className="min-w-0 truncate font-mono text-[var(--trace-ink)]" title={formatValue(selected.value)}>
-                        {formatValue(selected.value)}
-                      </code>
-                    </div>
-                    <FieldActions
-                      path={selected.path}
-                      highlighted={fieldOn}
-                      highlightCount={highlightCount}
-                      onHighlight={() => onHighlight(api.id, selected.path)}
-                      onMock={isSsr ? undefined : () => onMockField(api, selected.path, selected.value)}
-                    />
-                  </div>
-                ) : (
-                  <p className="text-[11.5px] text-[var(--ink-2)]">
-                    点击下方任意字段值：可复制 JSONPath、在网页上标出或直接 Mock。
-                  </p>
+            api.responseData === null && (api.errorMessage || api.nonJsonBody) ? (
+              <div className="space-y-2.5 p-3">
+                <p className="text-[12px] text-[var(--ink-2)]">
+                  {api.errorMessage
+                    ? t('apis.nonJsonWithErr', { error: api.errorMessage })
+                    : t('apis.nonJsonOnly')}
+                </p>
+                {api.nonJsonBody && (
+                  <pre className="max-h-[240px] overflow-auto rounded-lg bg-[var(--paper)] p-2.5 text-[11px] leading-[1.55] break-all whitespace-pre-wrap text-[var(--ink-2)]">
+                    {api.nonJsonBody}
+                  </pre>
                 )}
               </div>
-              <div className="py-1.5 pr-2">
-                <JsonTree data={api.responseData} selectedPath={selected?.path ?? null} onSelect={(path, value) => setSelected({ path, value })} />
-              </div>
-            </>
+            ) : (
+              <>
+                <div className="border-b border-[var(--line)] bg-[var(--raised)] p-2.5">
+                  {selected ? (
+                    <div key={selected.path} className="motion-enter space-y-2">
+                      <PathCopyBar path={selected.path} />
+                      <div className="flex items-baseline justify-between gap-2 px-0.5 text-[11.5px]">
+                        <span className="shrink-0 text-[var(--ink-3)]">{t('apis.selectedValue')}</span>
+                        <code className="min-w-0 truncate font-mono text-[var(--trace-ink)]" title={formatValue(selected.value)}>
+                          {formatValue(selected.value)}
+                        </code>
+                      </div>
+                      <FieldActions
+                        path={selected.path}
+                        highlighted={fieldOn}
+                        highlightCount={highlightCount}
+                        onHighlight={() => onHighlight(api.id, selected.path)}
+                        onMock={isSsr ? undefined : () => onMockField(api, selected.path, selected.value)}
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-[11.5px] text-[var(--ink-2)]">
+                      {t('apis.treeHint')}
+                    </p>
+                  )}
+                </div>
+                <div className="py-1.5 pr-2">
+                  <JsonTree data={api.responseData} selectedPath={selected?.path ?? null} onSelect={(path, value) => setSelected({ path, value })} />
+                </div>
+              </>
+            )
           ) : (
             <RequestInfo api={api} />
           )}
@@ -393,8 +445,11 @@ function ApiDetail({
 }
 
 function RequestInfo({ api }: { api: CapturedApiRecord }) {
+  const { t } = useI18n();
   const isSsr = api.source === 'ssr';
   const headers = Object.entries(api.requestHeaders);
+  const [revealSensitive, setRevealSensitive] = useState(false);
+  const hasSensitive = headers.some(([k]) => isSensitiveHeader(k));
   let body = api.requestBody ?? '';
   try {
     if (body) body = JSON.stringify(JSON.parse(body), null, 2);
@@ -405,11 +460,11 @@ function RequestInfo({ api }: { api: CapturedApiRecord }) {
   return (
     <div className="p-3">
       <dl className="kv">
-        <dt>完整地址</dt>
+        <dt>{t('apis.req.url')}</dt>
         <dd className="break-all">{isSsr ? api.ssrSource : api.url}</dd>
         {!isSsr && (
           <>
-            <dt>发起方式</dt>
+            <dt>{t('apis.req.source')}</dt>
             <dd>{api.source === 'xhr' ? 'XMLHttpRequest' : 'fetch'}</dd>
           </>
         )}
@@ -423,23 +478,37 @@ function RequestInfo({ api }: { api: CapturedApiRecord }) {
 
       {headers.length > 0 && (
         <>
-          <h3 className="mt-3.5 mb-1.5 text-[11.5px] font-semibold text-[var(--ink-2)]">请求头</h3>
+          <div className="mt-3.5 mb-1.5 flex items-center justify-between gap-2">
+            <h3 className="text-[11.5px] font-semibold text-[var(--ink-2)]">{t('apis.req.headers')}</h3>
+            {hasSensitive && (
+              <button
+                type="button"
+                className="text-[11px] font-medium text-[var(--trace-ink)] hover:underline"
+                onClick={() => setRevealSensitive((v) => !v)}
+              >
+                {revealSensitive ? t('apis.req.hide') : t('apis.req.reveal')}
+              </button>
+            )}
+          </div>
           <dl className="kv">
-            {headers.map(([k, v]) => (
-              <div key={k} className="contents">
-                <dt className="max-w-[130px] truncate" title={k}>
-                  {k}
-                </dt>
-                <dd className="break-all">{v}</dd>
-              </div>
-            ))}
+            {headers.map(([k, v]) => {
+              const display = !revealSensitive && isSensitiveHeader(k) ? redactHeaderValue(k, v) : v;
+              return (
+                <div key={k} className="contents">
+                  <dt className="max-w-[130px] truncate" title={k}>
+                    {k}
+                  </dt>
+                  <dd className="break-all">{display}</dd>
+                </div>
+              );
+            })}
           </dl>
         </>
       )}
 
       {body && (
         <>
-          <h3 className="mt-3.5 mb-1.5 text-[11.5px] font-semibold text-[var(--ink-2)]">请求体</h3>
+          <h3 className="mt-3.5 mb-1.5 text-[11.5px] font-semibold text-[var(--ink-2)]">{t('apis.req.body')}</h3>
           <pre className="max-h-[240px] overflow-auto rounded-lg bg-[var(--paper)] p-2.5 text-[11px] leading-[1.55] break-all whitespace-pre-wrap">
             {body}
           </pre>
@@ -447,7 +516,7 @@ function RequestInfo({ api }: { api: CapturedApiRecord }) {
       )}
 
       {!isSsr && headers.length === 0 && !body && (
-        <p className="mt-3 text-[11.5px] text-[var(--ink-3)]">页面未设置额外请求头，也无请求体。</p>
+        <p className="mt-3 text-[11.5px] text-[var(--ink-3)]">{t('apis.req.none')}</p>
       )}
     </div>
   );

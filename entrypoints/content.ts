@@ -1,3 +1,5 @@
+import { getBridgeTargetOrigin, sanitizeCapturedRecord } from '../src/core/bridgeValidation';
+import { t as translateUi, type Locale } from '../src/core/i18n';
 import { ApiIndex } from '../src/core/indexer';
 import { filterRulesForPage, splitJsonPath } from '../src/core/mockEngine';
 import {
@@ -45,10 +47,28 @@ function getDirectText(el: Element): string {
   return out.replace(/\s+/g, ' ').trim();
 }
 
+function resolveEventTarget(e: Event): Element | null {
+  const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+  for (const node of path) {
+    if (node instanceof Element && node.id === OVERLAY_ROOT_ID) {
+      return null;
+    }
+  }
+  for (const node of path) {
+    if (node instanceof Element) {
+      return node;
+    }
+  }
+  return e.target instanceof Element && e.target.id !== OVERLAY_ROOT_ID ? e.target : null;
+}
+
 function extractCardContextText(el: Element, ownFullLength: number): string {
-  const semanticContainer = el.closest(
-    'article, li, tr, [role="listitem"], [role="row"], [class*="card"], [class*="item"], [class*="row"]',
-  );
+  const semanticSelector =
+    'article, li, tr, [role="listitem"], [role="row"], [class*="card"], [class*="item"], [class*="row"]';
+  const rootNode = el.getRootNode();
+  const shadowHost = rootNode instanceof ShadowRoot ? rootNode.host : null;
+  const semanticContainer =
+    el.closest(semanticSelector) ?? shadowHost?.closest(semanticSelector) ?? shadowHost;
   if (
     semanticContainer &&
     semanticContainer !== document.body &&
@@ -109,9 +129,21 @@ function createElementSnapshot(el: Element): ElementSnapshot {
   };
 }
 
-function readablePath(jsonPath: string): string {
+function detectContentLocale(): Locale {
+  try {
+    const lang =
+      browser.i18n?.getUILanguage?.() ||
+      (typeof navigator !== 'undefined' ? navigator.language : '') ||
+      '';
+    return lang.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+  } catch {
+    return 'en';
+  }
+}
+
+function readablePath(jsonPath: string, locale: Locale): string {
   const parts = splitJsonPath(jsonPath).map((p) => `${p.key}${p.index}`);
-  if (parts.length === 0) return '整个响应';
+  if (parts.length === 0) return translateUi(locale, 'ui.wholeResponse');
   return parts.length > 3 ? `… › ${parts.slice(-3).join(' › ')}` : parts.join(' › ');
 }
 
@@ -265,7 +297,10 @@ class OverlayManager {
     const labelTransform = `translate3d(${labelLeft}px, ${labelTop}px, 0)`;
 
     const preview = (getDirectText(el) || el.textContent || '').trim().slice(0, 28);
-    this.hoverLabel.textContent = preview ? `点击查来源：“${preview}”` : `点击查来源：${buildShortSelector(el)}`;
+    const locale = detectContentLocale();
+    this.hoverLabel.textContent = preview
+      ? translateUi(locale, 'overlay.hoverPrefix', { preview })
+      : translateUi(locale, 'overlay.hoverSelector', { selector: buildShortSelector(el) });
 
     if (!this.hoverVisible) {
       this.hoverBox.style.transition = 'none';
@@ -372,7 +407,7 @@ class OverlayManager {
 
       const pill = document.createElement('div');
       pill.className = 'rev-pill';
-      pill.textContent = readablePath(item.jsonPath);
+      pill.textContent = readablePath(item.jsonPath, detectContentLocale());
       pill.title = item.jsonPath;
       box.appendChild(pill);
       frag.appendChild(box);
@@ -446,7 +481,7 @@ export default defineContentScript({
         type: 'DOM2API_SYNC_MOCKS',
         payload: rules,
       };
-      window.postMessage(msg, '*');
+      window.postMessage(msg, getBridgeTargetOrigin());
     };
 
     const loadMockRules = async () => {
@@ -472,7 +507,7 @@ export default defineContentScript({
         channel: BRIDGE_CHANNEL,
         type: 'DOM2API_CONTENT_READY',
       };
-      window.postMessage(readyMsg, '*');
+      window.postMessage(readyMsg, getBridgeTargetOrigin());
     };
 
     // 1. Bridge listener from MAIN world interceptor
@@ -488,6 +523,7 @@ export default defineContentScript({
       }
 
       if (msg.type === 'DOM2API_ROUTE_CHANGED') {
+        if (typeof msg.href !== 'string') return;
         if (highlightedApiId !== null) {
           highlightedApiId = null;
           highlightedJsonPath = undefined;
@@ -500,7 +536,7 @@ export default defineContentScript({
 
       if (msg.type !== 'DOM2API_API_CAPTURED') return;
 
-      const record = msg.payload;
+      const record = sanitizeCapturedRecord(msg.payload);
       if (!record) return;
 
       apiIndex.addRecord(record);
@@ -527,15 +563,15 @@ export default defineContentScript({
 
     const onMouseMove = (e: MouseEvent) => {
       if (!pickerActive) return;
-      const target = e.target as Element | null;
-      if (!target || target.id === OVERLAY_ROOT_ID) return;
+      const target = resolveEventTarget(e);
+      if (!target) return;
       overlay.showHover(target);
     };
 
     const onClick = (e: MouseEvent) => {
       if (!pickerActive) return;
-      const target = e.target as Element | null;
-      if (!target || target.id === OVERLAY_ROOT_ID) return;
+      const target = resolveEventTarget(e);
+      if (!target) return;
 
       e.preventDefault();
       e.stopPropagation();
@@ -555,8 +591,8 @@ export default defineContentScript({
 
     const suppressPointerDuringPick = (e: Event) => {
       if (!pickerActive) return;
-      const target = e.target as Element | null;
-      if (target && target.id === OVERLAY_ROOT_ID) return;
+      const target = resolveEventTarget(e);
+      if (!target) return;
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();

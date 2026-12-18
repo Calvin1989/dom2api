@@ -7,16 +7,17 @@ export default defineConfig({
     plugins: [tailwindcss()],
   }),
   manifest: {
-    name: 'DOM2API — 元素接口溯源器',
-    description: '点网页上的任意文字或数字，查出它来自哪个接口的哪个字段；可在页面上标出同源数据，并直接 Mock 接口返回。',
-    permissions: ['sidePanel', 'storage', 'tabs'],
+    default_locale: 'en',
+    name: '__MSG_extName__',
+    description: '__MSG_extDescription__',
+    permissions: ['sidePanel', 'storage'],
     action: {
-      default_title: 'DOM2API：查网页数据来自哪个接口',
+      default_title: '__MSG_actionTitle__',
     },
     commands: {
       'toggle-picker': {
         suggested_key: { default: 'Alt+Shift+D' },
-        description: '在当前网页上选取元素，查它来自哪个接口',
+        description: '__MSG_commandTogglePicker__',
       },
     },
     icons: {

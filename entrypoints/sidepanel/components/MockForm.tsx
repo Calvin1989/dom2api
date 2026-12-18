@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { MAX_MOCK_DELAY_MS, parseJsonPath } from '../../../src/core/mockEngine';
 import type { MockRule } from '../../../src/core/types';
 import { formatMs, hostOf } from './ui';
+import { useI18n } from '../i18nContext';
 
 export type MockMode = 'field' | 'whole' | 'none';
 
@@ -32,19 +33,19 @@ const METHODS = ['', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const DELAYS = [0, 1000, 3000];
 const STATUSES = [401, 404, 500];
 
-function describeValue(raw: string): string {
-  const t = raw.trim();
-  if (t === '') return '将写入空字符串 ""';
+function describeValue(raw: string, t: ReturnType<typeof useI18n>['t']): string {
+  const trimmed = raw.trim();
+  if (trimmed === '') return t('mock.form.val.emptyStr');
   try {
-    const v: unknown = JSON.parse(t);
-    if (Array.isArray(v)) return `将写入数组（${v.length} 项）`;
-    if (v === null) return '将写入 null';
-    if (typeof v === 'object') return '将写入对象';
-    if (typeof v === 'number') return '将写入数字';
-    if (typeof v === 'boolean') return '将写入布尔值';
-    return '将写入字符串';
+    const v: unknown = JSON.parse(trimmed);
+    if (Array.isArray(v)) return t('mock.form.val.array', { count: v.length });
+    if (v === null) return t('mock.form.val.null');
+    if (typeof v === 'object') return t('mock.form.val.object');
+    if (typeof v === 'number') return t('mock.form.val.number');
+    if (typeof v === 'boolean') return t('mock.form.val.boolean');
+    return t('mock.form.val.string');
   } catch {
-    return '不是 JSON，将按字符串写入';
+    return t('mock.form.val.rawStr');
   }
 }
 
@@ -61,6 +62,7 @@ export function MockForm({
   onCancel: () => void;
   onSave: (rule: MockRule) => void;
 }) {
+  const { t } = useI18n();
   const [urlPattern, setUrlPattern] = useState(draft.urlPattern);
   const [method, setMethod] = useState(draft.method.toUpperCase());
   const [operation, setOperation] = useState(draft.operationName ?? '');
@@ -88,24 +90,26 @@ export function MockForm({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const url = urlPattern.trim();
-    if (!url) return setError('请填写接口 URL 片段（如 /api/jobs）');
+    if (!url) return setError(t('mock.form.err.url'));
 
     let path = '';
     let value = '';
     if (mode === 'field') {
       path = jsonPath.trim();
-      if (!path || path === '$') return setError('请填写字段路径（如 $.data.list[0].title）');
+      if (!path || path === '$') return setError(t('mock.form.err.path'));
       try {
         parseJsonPath(path);
       } catch (err) {
-        return setError(err instanceof Error ? err.message : '字段路径格式有误');
+        return setError(err instanceof Error ? err.message : t('mock.form.err.pathInvalid'));
       }
       value = valueJson.trim() === '' ? '""' : valueJson.trim();
     } else if (mode === 'whole') {
       try {
         JSON.parse(bodyJson);
       } catch (err) {
-        return setError(`响应内容不是合法 JSON：${err instanceof Error ? err.message : ''}`);
+        return setError(
+          t('mock.form.err.bodyJson', { msg: err instanceof Error ? err.message : '' }),
+        );
       }
       path = '$';
       value = JSON.stringify(JSON.parse(bodyJson));
@@ -115,18 +119,18 @@ export function MockForm({
     if (delay.trim() !== '') {
       const n = Number(delay);
       if (!Number.isFinite(n) || n < 0 || n > MAX_MOCK_DELAY_MS) {
-        return setError(`延迟要在 0 到 ${MAX_MOCK_DELAY_MS} 毫秒之间`);
+        return setError(t('mock.form.err.delay', { max: MAX_MOCK_DELAY_MS }));
       }
       delayMs = n > 0 ? Math.round(n) : undefined;
     }
     let statusOverride: number | undefined;
     if (status.trim() !== '') {
       const s = Number(status);
-      if (!Number.isInteger(s) || s < 200 || s > 599) return setError('状态码须为 200–599 之间的整数');
+      if (!Number.isInteger(s) || s < 200 || s > 599) return setError(t('mock.form.err.status'));
       statusOverride = s;
     }
     if (mode === 'none' && !delayMs && !statusOverride) {
-      return setError('「只改网络」至少需设置延迟或状态码');
+      return setError(t('mock.form.err.noneMode'));
     }
 
     const prev = existing.find((r) => r.id === draft.editingRuleId);
@@ -147,34 +151,34 @@ export function MockForm({
   };
 
   const modes: Array<[MockMode, string]> = [
-    ['field', '改字段'],
-    ['whole', '整包替换'],
-    ['none', '只改网络'],
+    ['field', t('mock.form.mode.field')],
+    ['whole', t('mock.form.mode.whole')],
+    ['none', t('mock.form.mode.none')],
   ];
 
   return (
     <form onSubmit={submit} className="card space-y-3 p-3.5">
       <div className="flex items-center justify-between">
         <span className="text-[13px] font-semibold">
-          {draft.editingRuleId ? '编辑规则' : '新建 Mock 规则'}
+          {draft.editingRuleId ? t('mock.form.editTitle') : t('mock.form.newTitle')}
         </span>
         <span className="tag tag-mock">Mock</span>
       </div>
 
       <div>
         <label className="field-label" htmlFor="mock-url">
-          匹配请求（URL 片段或 /正则/）
+          {t('mock.form.urlLabel')}
         </label>
         <div className="flex gap-1.5">
           <select
             className="field w-[76px] shrink-0 font-mono"
             value={method}
             onChange={(e) => setMethod(e.target.value)}
-            aria-label="请求方法"
+            aria-label={t('mock.form.methodAria')}
           >
             {METHODS.map((m) => (
               <option key={m} value={m}>
-                {m || '全部'}
+                {m || t('mock.form.allMethods')}
               </option>
             ))}
           </select>
@@ -190,21 +194,21 @@ export function MockForm({
         {showOperation && (
           <div className="mt-2">
             <label className="field-label" htmlFor="mock-op">
-              GraphQL 操作名（可选）
+              {t('mock.form.opLabel')}
             </label>
             <input
               id="mock-op"
               className="field font-mono"
               value={operation}
               onChange={(e) => setOperation(e.target.value)}
-              placeholder="留空则匹配该地址全部操作"
+              placeholder={t('mock.form.opPlaceholder')}
             />
           </div>
         )}
       </div>
 
       <div>
-        <span className="field-label">改写模式</span>
+        <span className="field-label">{t('mock.form.modeLabel')}</span>
         <div className="seg-track grid w-full grid-cols-3" role="radiogroup">
           {modes.map(([key, label]) => (
             <button
@@ -225,7 +229,7 @@ export function MockForm({
         <div className="space-y-2.5">
           <div>
             <label className="field-label" htmlFor="mock-path">
-              字段路径（[0] 改为 [*] 可批量改列表）
+              {t('mock.form.pathLabel')}
             </label>
             <input
               id="mock-path"
@@ -237,16 +241,16 @@ export function MockForm({
           </div>
           <div>
             <label className="field-label" htmlFor="mock-value">
-              替换为
+              {t('mock.form.valueLabel')}
             </label>
             <input
               id="mock-value"
               className="field font-mono"
               value={valueJson}
               onChange={(e) => setValueJson(e.target.value)}
-              placeholder='[] 或 0 或 "超长测试文本"'
+              placeholder={t('mock.form.valuePlaceholder')}
             />
-            <p className="mt-1 text-[11px] text-[var(--mock-ink)]">{describeValue(valueJson)}</p>
+            <p className="mt-1 text-[11px] text-[var(--mock-ink)]">{describeValue(valueJson, t)}</p>
           </div>
         </div>
       )}
@@ -255,7 +259,7 @@ export function MockForm({
         <div className="space-y-2">
           <div>
             <label className="field-label" htmlFor="mock-body">
-              响应 JSON 内容
+              {t('mock.form.bodyLabel')}
             </label>
             <textarea
               id="mock-body"
@@ -274,7 +278,7 @@ export function MockForm({
               checked={bypass}
               onChange={(e) => setBypass(e.target.checked)}
             />
-            <span>跳过真实网络请求，本地直接返回</span>
+            <span>{t('mock.form.bypassLabel')}</span>
           </label>
         </div>
       )}
@@ -282,11 +286,11 @@ export function MockForm({
       {/* Compact Network Controls */}
       <div className="grid grid-cols-2 gap-2.5 rounded-lg bg-[var(--raised)] p-2.5">
         <div>
-          <span className="field-label">延迟</span>
+          <span className="field-label">{t('mock.form.delayLabel')}</span>
           <div className="flex flex-wrap items-center gap-1">
             {DELAYS.map((d) => (
               <Chip key={d} on={(Number(delay) || 0) === d} onClick={() => setDelay(d ? String(d) : '')}>
-                {d === 0 ? '无' : formatMs(d)}
+                {d === 0 ? t('mock.form.delayNone') : formatMs(d)}
               </Chip>
             ))}
             <input
@@ -295,15 +299,15 @@ export function MockForm({
               value={delay}
               onChange={(e) => setDelay(e.target.value.replace(/[^\d]/g, ''))}
               placeholder="ms"
-              aria-label="自定义延迟毫秒"
+              aria-label={t('mock.form.delayAria')}
             />
           </div>
         </div>
         <div>
-          <span className="field-label">状态码</span>
+          <span className="field-label">{t('mock.form.statusLabel')}</span>
           <div className="flex flex-wrap items-center gap-1">
             <Chip on={status === ''} onClick={() => setStatus('')}>
-              原样
+              {t('mock.form.statusOriginal')}
             </Chip>
             {STATUSES.map((s) => (
               <Chip key={s} on={status === String(s)} onClick={() => setStatus(String(s))}>
@@ -315,8 +319,8 @@ export function MockForm({
               inputMode="numeric"
               value={status}
               onChange={(e) => setStatus(e.target.value.replace(/[^\d]/g, ''))}
-              placeholder="其他"
-              aria-label="自定义状态码"
+              placeholder={t('mock.form.statusOther')}
+              aria-label={t('mock.form.statusAria')}
             />
           </div>
         </div>
@@ -330,7 +334,7 @@ export function MockForm({
             checked={onlyThisSite}
             onChange={(e) => setOnlyThisSite(e.target.checked)}
           />
-          <span>仅对当前站点生效 ({hostOf(scopeOrigin)})</span>
+          <span>{t('mock.form.onlySite', { host: hostOf(scopeOrigin) })}</span>
         </label>
       )}
 
@@ -342,10 +346,10 @@ export function MockForm({
 
       <div className="flex gap-2 pt-0.5">
         <button type="submit" className="btn btn-mock-solid flex-1">
-          {draft.editingRuleId ? '保存修改' : '保存规则'}
+          {draft.editingRuleId ? t('mock.form.saveEdit') : t('mock.form.saveNew')}
         </button>
         <button type="button" className="btn" onClick={onCancel}>
-          取消
+          {t('mock.form.cancel')}
         </button>
       </div>
     </form>

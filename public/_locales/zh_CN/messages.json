@@ -1,0 +1,22 @@
+{
+  "extName": {
+    "message": "DOM2API — 元素接口溯源器"
+  },
+  "extDescription": {
+    "message": "点网页上的任意文字或数字，查出它来自哪个接口的哪个字段；可在页面上标出同源数据，并直接 Mock 接口返回。"
+  },
+  "actionTitle": {
+    "message": "DOM2API：查网页数据来自哪个接口"
+  },
+  "actionTitleMocked": {
+    "message": "DOM2API：本页有 $COUNT$ 个接口返回的是 Mock 数据",
+    "placeholders": {
+      "COUNT": {
+        "content": "$1"
+      }
+    }
+  },
+  "commandTogglePicker": {
+    "message": "在当前网页上选取元素，查它来自哪个接口"
+  }
+}

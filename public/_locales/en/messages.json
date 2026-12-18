@@ -1,0 +1,22 @@
+{
+  "extName": {
+    "message": "DOM2API — DOM-to-API Tracer & In-Place Mock"
+  },
+  "extDescription": {
+    "message": "Click any element on a webpage to trace the backend API & JSONPath that rendered it, reverse-highlight DOM nodes, and Mock responses in place."
+  },
+  "actionTitle": {
+    "message": "DOM2API: Trace which API rendered any element"
+  },
+  "actionTitleMocked": {
+    "message": "DOM2API: $COUNT$ request(s) on this tab are mocked",
+    "placeholders": {
+      "COUNT": {
+        "content": "$1"
+      }
+    }
+  },
+  "commandTogglePicker": {
+    "message": "Pick an element on the current page to trace its API"
+  }
+}

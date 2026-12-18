@@ -24,12 +24,15 @@ export default defineBackground(() => {
     void browser.action
       .setBadgeBackgroundColor({ tabId, color: mocked ? BADGE_MOCKED : BADGE_NORMAL })
       .catch(() => {});
+    const mockedTitle =
+      browser.i18n?.getMessage('actionTitleMocked' as never, [String(msg.mockedCount)]) ||
+      `DOM2API：本页有 ${msg.mockedCount} 个接口返回的是 Mock 数据`;
+    const defaultTitle =
+      browser.i18n?.getMessage('actionTitle' as never) || 'DOM2API：查网页数据来自哪个接口';
     void browser.action
       .setTitle({
         tabId,
-        title: mocked
-          ? `DOM2API：本页有 ${msg.mockedCount} 个接口返回的是 Mock 数据`
-          : 'DOM2API：查网页数据来自哪个接口',
+        title: mocked ? mockedTitle : defaultTitle,
       })
       .catch(() => {});
   });

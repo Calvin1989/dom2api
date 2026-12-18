@@ -1,6 +1,7 @@
 import { memo, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { formatJsonPath } from '../../../src/core/indexer';
+import { useI18n } from '../i18nContext';
 
 type Seg = string | number;
 
@@ -57,6 +58,7 @@ const JsonNode = memo(function JsonNode({
   selectedPath: string | null;
   onSelect: (path: string, value: unknown) => void;
 }) {
+  const { t } = useI18n();
   const isContainer = value !== null && typeof value === 'object';
   const [open, setOpen] = useState(autoOpen && depth < 10);
   const [limit, setLimit] = useState(PAGE);
@@ -82,7 +84,7 @@ const JsonNode = memo(function JsonNode({
           selected ? 'bg-[var(--trace-soft)] ring-1 ring-inset ring-[var(--trace-border)]' : ''
         }`}
         style={indent}
-        title={`${path}\n点一下：复制路径、在页面上标出或 Mock`}
+        title={t('tree.leafTitle', { path })}
       >
         <span className="w-4 shrink-0" />
         <span className="truncate">
@@ -97,7 +99,9 @@ const JsonNode = memo(function JsonNode({
   const entries: Array<[Seg, unknown]> = isArray
     ? (value as unknown[]).map((v, i) => [i, v])
     : Object.entries(value as Record<string, unknown>);
-  const summary = isArray ? `[ ${entries.length} 项 ]` : `{ ${entries.length} 个字段 }`;
+  const summary = isArray
+    ? t('tree.arraySummary', { count: entries.length })
+    : t('tree.objectSummary', { count: entries.length });
 
   return (
     <div role="group">
@@ -142,12 +146,12 @@ const JsonNode = memo(function JsonNode({
               style={{ paddingLeft: (depth + 1) * 12 + 22 }}
               onClick={() => setLimit((n) => n + PAGE * 3)}
             >
-              还有 {entries.length - limit} 项，展开更多
+              {t('tree.loadMore', { count: entries.length - limit })}
             </button>
           )}
           {entries.length === 0 && (
             <div className="text-[var(--ink-3)]" style={{ paddingLeft: (depth + 1) * 12 + 22 }}>
-              （空）
+              {t('tree.empty')}
             </div>
           )}
         </>

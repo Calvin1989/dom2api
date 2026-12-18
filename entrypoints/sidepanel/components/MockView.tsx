@@ -1,9 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
 import { ChevronRight, Download, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { sanitizeMockRules } from '../../../src/core/bridgeValidation';
 import { isWholeBodyRule } from '../../../src/core/mockEngine';
 import type { CapturedApiRecord, MockRule } from '../../../src/core/types';
 import { MockForm, emptyDraft, newRuleId, type MockDraft } from './MockForm';
 import { PathCrumbs, Toggle, hostOf, formatMs } from './ui';
+import { useI18n } from '../i18nContext';
 
 export { emptyDraft, type MockDraft };
 
@@ -57,6 +59,7 @@ export function MockView({
   onOpenDraft,
   onReloadPage,
 }: MockViewProps) {
+  const { t } = useI18n();
   const [savedNotice, setSavedNotice] = useState(false);
   const [othersOpen, setOthersOpen] = useState(false);
   const [ioMessage, setIoMessage] = useState<string | null>(null);
@@ -93,34 +96,29 @@ export function MockView({
   const importRules = async (file: File) => {
     try {
       const parsed: unknown = JSON.parse(await file.text());
-      if (!Array.isArray(parsed)) throw new Error('文件内容应是规则数组');
+      if (!Array.isArray(parsed)) throw new Error(t('mock.importInvalidArray'));
       const taken = new Set(rules.map((r) => r.id));
-      const incoming: MockRule[] = [];
-      for (const item of parsed) {
-        if (!item || typeof item !== 'object' || typeof (item as MockRule).urlPattern !== 'string') continue;
-        const r = item as MockRule;
-        const id = typeof r.id === 'string' && !taken.has(r.id) ? r.id : newRuleId();
-        taken.add(id);
-        incoming.push({
-          id,
+      const preNormalized = parsed.map((item) => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+        const r = item as Record<string, unknown>;
+        const rawId = typeof r.id === 'string' && r.id.trim() && !taken.has(r.id) ? r.id.trim() : newRuleId();
+        taken.add(rawId);
+        return {
+          ...r,
+          id: rawId,
           enabled: r.enabled !== false,
-          urlPattern: r.urlPattern,
-          method: typeof r.method === 'string' ? r.method : undefined,
-          operationName: typeof r.operationName === 'string' ? r.operationName : undefined,
-          scopeOrigin: typeof r.scopeOrigin === 'string' ? r.scopeOrigin : undefined,
-          jsonPath: typeof r.jsonPath === 'string' ? r.jsonPath : '',
-          valueJson: typeof r.valueJson === 'string' ? r.valueJson : '',
-          delayMs: typeof r.delayMs === 'number' ? r.delayMs : undefined,
-          statusOverride: typeof r.statusOverride === 'number' ? r.statusOverride : undefined,
-          bypassNetwork: typeof r.bypassNetwork === 'boolean' ? r.bypassNetwork : undefined,
-          createdAt: typeof r.createdAt === 'number' ? r.createdAt : Date.now(),
-        });
-      }
-      if (incoming.length === 0) throw new Error('文件里没有可用的规则');
+        };
+      });
+      const incoming = sanitizeMockRules(preNormalized);
+      if (incoming.length === 0) throw new Error(t('mock.importEmpty'));
       onSaveRules([...incoming, ...rules]);
-      setIoMessage(`已导入 ${incoming.length} 条规则`);
+      setIoMessage(t('mock.importSuccess', { count: incoming.length }));
     } catch (err) {
-      setIoMessage(`导入失败：${err instanceof Error ? err.message : '文件不是合法 JSON'}`);
+      setIoMessage(
+        t('mock.importFail', {
+          reason: err instanceof Error ? err.message : t('mock.importInvalidJson'),
+        }),
+      );
     }
   };
 
@@ -141,19 +139,19 @@ export function MockView({
     <div className="space-y-2.5 p-3 pb-6">
       {/* Status Header Card */}
       <div className="card flex items-center gap-3 p-3">
-        <Toggle checked={!paused} onChange={(on) => onSetPaused(!on)} label="Mock 总开关" />
+        <Toggle checked={!paused} onChange={(on) => onSetPaused(!on)} label={t('mock.toggleGlobal')} />
         <div className="min-w-0 flex-1">
           <div className="text-[12.5px] font-semibold text-[var(--ink)]">
-            {paused ? 'Mock 已暂停' : 'Mock 已启用'}
+            {paused ? t('mock.status.paused') : t('mock.status.enabled')}
           </div>
           <div className="text-[11.5px] text-[var(--ink-3)]">
-            {paused ? '当前返回真实接口数据' : `当前站点 ${activeHere} 条规则生效`}
+            {paused ? t('mock.status.pausedDesc') : t('mock.status.activeDesc', { count: activeHere })}
           </div>
         </div>
         {!draft && (
           <button type="button" className="btn btn-ink h-7 px-2.5" onClick={() => onOpenDraft(emptyDraft())}>
             <Plus />
-            <span>新建</span>
+            <span>{t('mock.newBtn')}</span>
           </button>
         )}
       </div>
@@ -173,7 +171,7 @@ export function MockView({
 
       {savedNotice && !draft && !paused && (
         <div className="motion-banner flex items-center gap-2 rounded-lg border border-[var(--mock-border)] bg-[var(--mock-soft)] px-3 py-2 text-[12px] text-[var(--mock-ink)]">
-          <span className="flex-1">规则已保存，刷新页面后生效。</span>
+          <span className="flex-1">{t('mock.savedReload')}</span>
           <button
             type="button"
             className="btn h-7"
@@ -183,24 +181,24 @@ export function MockView({
             }}
           >
             <RefreshCw />
-            <span>刷新</span>
+            <span>{t('mock.refreshBtn')}</span>
           </button>
         </div>
       )}
 
       {rules.length === 0 && !draft ? (
         <div className="card p-4 text-[12px] leading-relaxed text-[var(--ink-2)]">
-          <p className="text-[13px] font-semibold text-[var(--ink)]">还没有 Mock 规则</p>
-          <p className="mt-1.5">在不改后端的前提下模拟空列表、超长文本、错误状态码或慢网延迟。</p>
+          <p className="text-[13px] font-semibold text-[var(--ink)]">{t('mock.empty.title')}</p>
+          <p className="mt-1.5">{t('mock.empty.desc')}</p>
           <p className="mt-1.5 text-[var(--ink-3)]">
-            在「查来源」点选元素后点击 Mock，或在「接口」详情里点击「改响应」即可快速创建。
+            {t('mock.empty.hint')}
           </p>
         </div>
       ) : (
         <>
           {forThisSite.length > 0 && (
             <section className="space-y-1.5">
-              <h2 className="section-title px-0.5">本站可用 ({forThisSite.length})</h2>
+              <h2 className="section-title px-0.5">{t('mock.section.thisSite', { count: forThisSite.length })}</h2>
               <ul className="card divide-y divide-[var(--line)] overflow-hidden">
                 {forThisSite.map(renderRule)}
               </ul>
@@ -219,7 +217,7 @@ export function MockView({
                     othersOpen ? 'rotate-90' : ''
                   }`}
                 />
-                <span className="section-title">其他网站的规则 ({forOtherSites.length})</span>
+                <span className="section-title">{t('mock.section.otherSites', { count: forOtherSites.length })}</span>
               </button>
               <div className="collapse-grid" data-open={othersOpen} inert={!othersOpen}>
                 <div className="collapse-inner">
@@ -236,7 +234,7 @@ export function MockView({
       <div className="flex flex-wrap items-center gap-1 pt-1">
         <button type="button" className="btn btn-ghost h-7 text-[11.5px]" onClick={() => fileRef.current?.click()}>
           <Upload />
-          <span>导入规则</span>
+          <span>{t('mock.importBtn')}</span>
         </button>
         <button
           type="button"
@@ -245,7 +243,7 @@ export function MockView({
           disabled={rules.length === 0}
         >
           <Download />
-          <span>导出全部</span>
+          <span>{t('mock.exportBtn')}</span>
         </button>
         <input
           ref={fileRef}
@@ -281,6 +279,7 @@ function RuleRow({
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const { t } = useI18n();
   const whole = isWholeBodyRule(rule);
   const hasField = !whole && rule.jsonPath.trim() !== '';
   const here = !rule.scopeOrigin || rule.scopeOrigin === tabOrigin;
@@ -289,7 +288,11 @@ function RuleRow({
   return (
     <li className="flex gap-2.5 p-3">
       <div className="pt-0.5">
-        <Toggle checked={rule.enabled} onChange={onToggle} label={rule.enabled ? '停用这条规则' : '启用这条规则'} />
+        <Toggle
+          checked={rule.enabled}
+          onChange={onToggle}
+          label={rule.enabled ? t('mock.row.disable') : t('mock.row.enable')}
+        />
       </div>
       <div className={`min-w-0 flex-1 ${dim ? 'opacity-50' : ''}`}>
         <div className="flex items-center gap-1.5">
@@ -300,7 +303,7 @@ function RuleRow({
             {rule.urlPattern}
           </span>
           {rule.operationName && (
-            <span className="tag tag-trace shrink-0 font-mono" title="GraphQL 操作名">
+            <span className="tag tag-trace shrink-0 font-mono" title={t('mock.row.gqlTitle')}>
               {rule.operationName}
             </span>
           )}
@@ -319,24 +322,26 @@ function RuleRow({
           <div className="flex flex-wrap items-center gap-1">
             {whole && (
               <span className="tag tag-mock">
-                {rule.bypassNetwork ? '本地直接返回' : '整包替换'}
+                {rule.bypassNetwork ? t('mock.row.bypass') : t('mock.row.whole')}
               </span>
             )}
             {rule.delayMs ? <span className="tag tag-mock">+{formatMs(rule.delayMs)}</span> : null}
             {rule.statusOverride ? <span className="tag tag-mock">HTTP {rule.statusOverride}</span> : null}
-            <span className="tag">{rule.scopeOrigin ? `限 ${hostOf(rule.scopeOrigin)}` : '全局'}</span>
+            <span className="tag">
+              {rule.scopeOrigin ? t('mock.row.siteScope', { host: hostOf(rule.scopeOrigin) }) : t('mock.row.globalScope')}
+            </span>
             {here && rule.enabled && !paused && hits > 0 && (
-              <span className="tag tag-ok">命中 {hits} 次</span>
+              <span className="tag tag-ok">{t('mock.row.hits', { count: hits })}</span>
             )}
           </div>
         </div>
       </div>
 
       <div className="flex shrink-0 flex-col gap-0.5">
-        <button type="button" className="btn btn-ghost btn-icon h-7 w-7" onClick={onEdit} title="编辑" aria-label="编辑规则">
+        <button type="button" className="btn btn-ghost btn-icon h-7 w-7" onClick={onEdit} title={t('mock.row.edit')} aria-label={t('mock.row.editAria')}>
           <Pencil />
         </button>
-        <button type="button" className="btn btn-ghost btn-icon h-7 w-7 hover:!text-[var(--bad)]" onClick={onDelete} title="删除" aria-label="删除规则">
+        <button type="button" className="btn btn-ghost btn-icon h-7 w-7 hover:!text-[var(--bad)]" onClick={onDelete} title={t('mock.row.delete')} aria-label={t('mock.row.deleteAria')}>
           <Trash2 />
         </button>
       </div>

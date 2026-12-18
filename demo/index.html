@@ -289,6 +289,7 @@
             <span class="ssr-pill trace-hint" id="ssr-campaign"></span>
           </div>
           <div class="user-line" id="user-banner">正在加载用户信息...</div>
+          <div id="shadow-card-host" style="margin-top: 8px;"></div>
         </div>
         <button class="btn" id="reload-apis" type="button">重新拉取接口 (Fetch + XHR + GraphQL)</button>
       </header>
@@ -386,6 +387,35 @@
           });
           document.getElementById('user-banner').innerHTML =
             `当前登录：<span class="trace-hint">${userRes.name}</span> · 目标岗位：<span class="trace-hint">${userRes.targetRole}</span> · 奖学金余额：<span class="trace-hint">¥${yuan}</span>`;
+          const shadowHost = document.getElementById('shadow-card-host');
+          if (shadowHost) {
+            const root = shadowHost.shadowRoot || shadowHost.attachShadow({ mode: 'open' });
+            root.innerHTML = `
+              <style>
+                .shadow-pill {
+                  display: inline-flex;
+                  align-items: center;
+                  gap: 8px;
+                  font-size: 12px;
+                  color: #374151;
+                  background: #F3F4F6;
+                  border: 1px solid #E5E7EB;
+                  border-radius: 999px;
+                  padding: 3px 10px;
+                }
+                .shadow-role {
+                  color: #1D4ED8;
+                  border-bottom: 1.5px dashed #93C5FD;
+                  cursor: pointer;
+                }
+              </style>
+              <div class="shadow-pill">
+                <span>Shadow DOM 卡片：</span>
+                <span class="shadow-role">${userRes.targetRole}</span>
+                <span class="shadow-uid">${userRes.uid}</span>
+              </div>
+            `;
+          }
         }
 
         if (gqlRes?.data?.featuredTags) {

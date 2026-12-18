@@ -129,6 +129,20 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (pathname === '/api/error-html' && req.method === 'GET') {
+    res.writeHead(502, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end('<html><body><h1>502 Bad Gateway</h1><p>upstream unavailable</p></body></html>');
+    return;
+  }
+
+  if (pathname === '/api/auth-check' && req.method === 'GET') {
+    sendJson(res, 200, { ok: true, hasAuth: Boolean(req.headers.authorization) });
+    return;
+  }
+
   res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify({ error: 'Not Found', pathname }));
 });

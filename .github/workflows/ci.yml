@@ -31,8 +31,17 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Run unit tests
-        run: pnpm test
+      - name: Run unit tests with coverage
+        run: pnpm test:coverage
+
+      - name: Run matching accuracy benchmark
+        run: pnpm eval
 
       - name: Build extension
         run: pnpm build
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run extension E2E tests
+        run: pnpm test:e2e

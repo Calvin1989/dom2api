@@ -35,7 +35,7 @@
 
 ## Features
 
-- **Page → API & Direct Value Search**: Pick any element (`Alt+Shift+D`, hold `Shift` for continuous pick)—including nodes inside **Open Shadow DOM**—or type a value/ID directly for `<canvas>` charts and tooltips. Pinpoints `fetch`, `XHR` (including HTTP `4xx`/`5xx` HTML & `status: 0` network errors), `GraphQL` (`operationName`), and SSR payloads (`__NEXT_DATA__`, Next.js App Router `__next_f` RSC flight chunks, `__NUXT_DATA__`, `__remixContext`, `__INITIAL_STATE__`).
+- **Page → API & Direct Value Search**: Pick any element (`Alt+Shift+D`, hold `Shift` for continuous pick)—including nodes inside **Open Shadow DOM**—or type a value/ID directly for `<canvas>` charts and tooltips. Pinpoints `fetch`, `XHR` (including HTTP `4xx`/`5xx` HTML & `status: 0` network errors), `GraphQL` (`operationName`), and SSR payloads (`__NEXT_DATA__`, Next.js App Router `__next_f` RSC flight chunks, `__NUXT_DATA__`, `__remixContext`, `__INITIAL_STATE__`, `window.__pinia` (Vue 3 Pinia), and `<script data-target="*.embeddedData">`).
 - **API → Page Reverse Highlighting**: Highlight every DOM node (and Open Shadow DOM node) fed by an endpoint or single field (`[*]` matches all rows in a list).
 - **JSON Tree, Business Errors & Redacted Code Export**: Interactive JSON explorer with HTTP-200 business error detection, inferred TypeScript `interface` export, and noise-stripped `cURL` / `fetch` / `Python requests` with sensitive auth headers (`Authorization`, `X-API-Key`, etc.) **redacted as `<REDACTED>` by default** (explicit opt-in to reveal plaintext).
 - **Origin-Scoped In-Place Mock**: Patch a field (supports `[*]`), rewrite the whole response, inject pre-send latency / status (`200–599`), or bypass the network completely for `fetch` & `XHR`, with global pause and an amber badge reminder.
@@ -43,10 +43,11 @@
 
 | On Page (DOM) | Raw JSON | How DOM2API Matches It |
 | :--- | :--- | :--- |
-| `15k-24k` | `15000` / `24000` | Range-dash aware shorthand & unit scaling (`k` / `万` / `亿`) |
+| `12k` / `33.8万` / `15k-24k` | `12347` / `338412` / `15000`–`24000` | Rounded shorthand `[rangeMin, rangeMax]` bounds & range-dash unit scaling (`k` / `万` / `亿`) |
 | `¥2,580.00` | `258000` | Currency stripping + automatic cents (`×100`) lookup |
 | `94.6%` | `0.946` | Percentage ↔ decimal ratio conversion |
-| `2小时前` / `3 days ago` | `1796905000` | Relative-time window matching against timestamps & ISO dates |
+| `09:09` | `549` | `MM:SS` / `HH:MM:SS` media duration parsing with `±1s` tolerance |
+| `<relative-time>` / `yesterday` / `2小时前` / `Mar 25` | `1796905000` / ISO date | `datetime` attr extraction, English month dates & UTC-safe relative-time windows |
 | Duplicate `本科` in row 3 | `$.data.list[2].degree` | Full-row sibling context disambiguation across list items |
 
 <details>
@@ -77,11 +78,11 @@
 
 ## Benchmarks & Verification
 
-- **Unit Tests & Coverage (`pnpm test:coverage`)**: **55 tests across 11 suites** (`~86.9%` line coverage, `~95.4%` function coverage across `src/core/`).
-- **Matching Accuracy Benchmark (`pnpm eval`)**: Evaluated on **26 labeled real-world style cases** (24 positive across 11 categories + 2 negative static-copy controls):
-  - **Top-1 Accuracy**: `24/24 (100.0%)` · **Top-3 Accuracy**: `24/24 (100.0%)` · **MRR**: `1.0000`
-  - **Negative Control False Positives**: `0/2`
-  - **Lookup Latency**: `~1.0ms` avg
+- **Unit Tests & Coverage (`pnpm test:coverage`)**: **60 tests across 11 suites** (`87.12%` line coverage, `95.55%` function coverage across `src/core/`).
+- **Matching Accuracy Benchmark (`pnpm eval`)**: Evaluated on **52 labeled real-world style cases** (47 positive across real-site categories + 5 negative static/prose controls):
+  - **Top-1 Accuracy**: `47/47 (100.0%)` · **Top-3 Accuracy**: `47/47 (100.0%)` · **MRR**: `1.0000`
+  - **Negative Control False Positives**: `0/5`
+  - **Lookup Latency**: `0.28ms` avg (`0.77ms` p95)
 - **Real-Browser Extension E2E (`pnpm test:e2e`)**: **12 Playwright tests** loading the built `.output/chrome-mv3` extension against `demo/server.mjs` (covering `fetch`/`XHR`/`GraphQL`/`SSR` capture, `Shift+Click` picking, Shadow DOM overlays, `[*]` & `bypassNetwork` mocks, HTTP 502/network `ERR` capture, XHR reuse safety, payload validation, auth redaction, Open Shadow DOM, and EN/ZH switching).
 
 ### Known Capture Boundaries

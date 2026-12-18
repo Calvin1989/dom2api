@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
-import { ChevronRight, Download, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { ChevronRight, Code2, Download, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { sanitizeMockRules } from '../../../src/core/bridgeValidation';
 import { isWholeBodyRule } from '../../../src/core/mockEngine';
 import type { CapturedApiRecord, MockRule } from '../../../src/core/types';
+import { MockExportModal, type MockExportTarget } from './MockExportModal';
 import { MockForm, emptyDraft, newRuleId, type MockDraft } from './MockForm';
 import { PathCrumbs, Toggle, hostOf, formatMs } from './ui';
 import { useI18n } from '../i18nContext';
@@ -63,6 +64,7 @@ export function MockView({
   const [savedNotice, setSavedNotice] = useState(false);
   const [othersOpen, setOthersOpen] = useState(false);
   const [ioMessage, setIoMessage] = useState<string | null>(null);
+  const [exportTarget, setExportTarget] = useState<MockExportTarget | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const hits = useMemo(() => {
@@ -131,6 +133,7 @@ export function MockView({
       paused={paused}
       onToggle={() => onSaveRules(rules.map((r) => (r.id === rule.id ? { ...r, enabled: !r.enabled } : r)))}
       onEdit={() => onOpenDraft(draftFromRule(rule))}
+      onExportCode={() => setExportTarget({ rules: [rule], single: true })}
       onDelete={() => onSaveRules(rules.filter((r) => r.id !== rule.id))}
     />
   );
@@ -245,6 +248,15 @@ export function MockView({
           <Download />
           <span>{t('mock.exportBtn')}</span>
         </button>
+        <button
+          type="button"
+          className="btn btn-ghost h-7 text-[11.5px]"
+          onClick={() => setExportTarget({ rules: forThisSite.length > 0 ? forThisSite : rules, single: false })}
+          disabled={rules.length === 0}
+        >
+          <Code2 />
+          <span>{t('mock.exportCodeBtn')}</span>
+        </button>
         <input
           ref={fileRef}
           type="file"
@@ -258,6 +270,8 @@ export function MockView({
         />
         {ioMessage && <span className="ml-1 text-[11.5px] text-[var(--ink-2)]">{ioMessage}</span>}
       </div>
+
+      <MockExportModal target={exportTarget} onClose={() => setExportTarget(null)} />
     </div>
   );
 }
@@ -269,6 +283,7 @@ function RuleRow({
   paused,
   onToggle,
   onEdit,
+  onExportCode,
   onDelete,
 }: {
   rule: MockRule;
@@ -277,6 +292,7 @@ function RuleRow({
   paused: boolean;
   onToggle: () => void;
   onEdit: () => void;
+  onExportCode: () => void;
   onDelete: () => void;
 }) {
   const { t } = useI18n();
@@ -340,6 +356,9 @@ function RuleRow({
       <div className="flex shrink-0 flex-col gap-0.5">
         <button type="button" className="btn btn-ghost btn-icon h-7 w-7" onClick={onEdit} title={t('mock.row.edit')} aria-label={t('mock.row.editAria')}>
           <Pencil />
+        </button>
+        <button type="button" className="btn btn-ghost btn-icon h-7 w-7" onClick={onExportCode} title={t('mock.row.exportCode')} aria-label={t('mock.row.exportCodeAria')}>
+          <Code2 />
         </button>
         <button type="button" className="btn btn-ghost btn-icon h-7 w-7 hover:!text-[var(--bad)]" onClick={onDelete} title={t('mock.row.delete')} aria-label={t('mock.row.deleteAria')}>
           <Trash2 />

@@ -6,6 +6,7 @@ import {
   hasCandidateMock,
   filterRulesForPage,
   findBypassRule,
+  matchesUrlPattern,
   parseJsonPath,
   splitJsonPath,
 } from '../src/core/mockEngine';
@@ -266,5 +267,23 @@ describe('splitJsonPath', () => {
     ]);
     expect(splitJsonPath('$')).toEqual([]);
     expect(splitJsonPath('$[2].a')).toEqual([{ key: '', index: '[2]' }, { key: 'a', index: '' }]);
+  });
+});
+
+describe('mockEngine security guards', () => {
+  it('blocks prototype-related keys in applySinglePatch', () => {
+    const data = { a: 1 };
+    expect(applySinglePatch(data, '$.toString', 'hacked').modified).toBe(false);
+    expect(applySinglePatch(data, '$.constructor', 'hacked').modified).toBe(false);
+    expect(applySinglePatch(data, '$.__proto__', 'hacked').modified).toBe(false);
+  });
+
+  it('safely handles overly long or nested-quantifier regex patterns without ReDoS', () => {
+    const longPattern = `/${'a'.repeat(300)}/`;
+    expect(matchesUrlPattern('https://example.com/api', longPattern)).toBe(false);
+
+    const redosPattern = '/(a+)+$/';
+    expect(matchesUrlPattern(`https://example.com/${'a'.repeat(40)}!`, redosPattern)).toBe(false);
+    expect(matchesUrlPattern('https://example.com/api/v1/jobs', '/\\/api\\/v\\d+\\/jobs$/')).toBe(true);
   });
 });

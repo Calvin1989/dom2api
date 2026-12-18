@@ -27,6 +27,8 @@ export interface CapturedApiRecord {
   mockStatusOverride?: number;
   /** Answered locally by a whole-body Mock; the real request was never sent. */
   mockBypassedNetwork?: boolean;
+  errorMessage?: string;
+  nonJsonBody?: string;
 }
 
 export type JsonLeafType = 'string' | 'number' | 'boolean';
@@ -42,6 +44,7 @@ export interface JsonLeafEntry {
   urlClean: string | null;
   urlPathname: string | null;
   parentPreview: Record<string, string | number | boolean | null>;
+  siblingNormValues?: string[];
 }
 
 export type MatchConfidence =

@@ -6,6 +6,10 @@ export type PathToken =
   | { kind: 'wildcard' };
 
 export const MAX_MOCK_DELAY_MS = 30_000;
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MAX_REGEX_PATTERN_LEN = 256;
+const NESTED_QUANTIFIER_RE =
+  /(?:\([^)]*[+*][^)]*\)\s*(?:[+*?]|\{\d+,?\d*\})|(?:[+*]|\{\d+,?\d*\})\s*\)\s*(?:[+*]|\{\d+,?\d*\}))/;
 
 export interface ApplyMockResult {
   patchedData: unknown;
@@ -135,8 +139,11 @@ export function applySinglePatch(
     if (node === null || typeof node !== 'object' || Array.isArray(node)) {
       return { value: node, changed: false };
     }
+    if (FORBIDDEN_KEYS.has(token.key)) {
+      return { value: node, changed: false };
+    }
     const obj = node as Record<string, unknown>;
-    if (!(token.key in obj)) {
+    if (!Object.prototype.hasOwnProperty.call(obj, token.key)) {
       return { value: node, changed: false };
     }
     const res = patchAt(obj[token.key], depth + 1);
@@ -154,13 +161,23 @@ export function applySinglePatch(
   return { nextData: result.value, modified: result.changed };
 }
 
+function isSafeRegexPattern(pattern: string): boolean {
+  if (pattern.length > MAX_REGEX_PATTERN_LEN) return false;
+  if (NESTED_QUANTIFIER_RE.test(pattern)) return false;
+  return true;
+}
+
 export function matchesUrlPattern(url: string, pattern: string): boolean {
   const cleanPattern = pattern.trim();
   if (!cleanPattern) return false;
 
   if (cleanPattern.startsWith('/') && cleanPattern.endsWith('/') && cleanPattern.length > 2) {
+    const body = cleanPattern.slice(1, -1);
+    if (!isSafeRegexPattern(body)) {
+      return url.includes(cleanPattern);
+    }
     try {
-      const regex = new RegExp(cleanPattern.slice(1, -1));
+      const regex = new RegExp(body);
       return regex.test(url);
     } catch {
       return url.includes(cleanPattern);

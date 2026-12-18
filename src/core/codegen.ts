@@ -20,21 +20,80 @@ const IGNORED_HEADERS = new Set([
   'cache-control',
 ]);
 
-function filterHeaders(headers: Record<string, string>): Array<[string, string]> {
+export interface CodegenOptions {
+  redactSensitive?: boolean;
+}
+
+const SENSITIVE_HEADER_NAMES = new Set([
+  'authorization',
+  'proxy-authorization',
+  'cookie',
+  'set-cookie',
+  'x-api-key',
+  'api-key',
+  'apikey',
+  'x-auth-token',
+  'x-access-token',
+  'access-token',
+  'x-token',
+  'x-csrf-token',
+  'x-xsrf-token',
+  'csrf-token',
+  'xsrf-token',
+  'x-session-id',
+  'x-secret',
+]);
+
+const SENSITIVE_HEADER_RE =
+  /(?:^|[-_])(authorization|api[-_]?key|auth[-_]?token|access[-_]?token|csrf[-_]?token|xsrf[-_]?token|secret|password|passwd)(?:$|[-_])/i;
+
+const AUTH_SCHEME_RE = /^(Bearer|Basic|Digest|Token|ApiKey)\s+\S/i;
+
+export function isSensitiveHeader(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  return SENSITIVE_HEADER_NAMES.has(lower) || SENSITIVE_HEADER_RE.test(lower);
+}
+
+export function redactHeaderValue(name: string, value: string): string {
+  const lower = name.trim().toLowerCase();
+  if (lower === 'authorization' || lower === 'proxy-authorization') {
+    const schemeMatch = value.trim().match(AUTH_SCHEME_RE);
+    if (schemeMatch?.[1]) {
+      return `${schemeMatch[1]} <REDACTED>`;
+    }
+  }
+  return '<REDACTED>';
+}
+
+export function hasSensitiveHeaders(headers: Record<string, string>): boolean {
+  return Object.keys(headers).some(
+    (key) => !IGNORED_HEADERS.has(key.toLowerCase()) && isSensitiveHeader(key),
+  );
+}
+
+function filterHeaders(
+  headers: Record<string, string>,
+  redactSensitive = true,
+): Array<[string, string]> {
   return Object.entries(headers)
     .filter(([key]) => !IGNORED_HEADERS.has(key.toLowerCase()))
-    .sort(([a], [b]) => a.localeCompare(b));
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => [
+      key,
+      redactSensitive && isSensitiveHeader(key) ? redactHeaderValue(key, value) : value,
+    ]);
 }
 
 function escapeShellSingleQuote(str: string): string {
   return `'${str.replace(/'/g, "'\\''")}'`;
 }
 
-export function generateCurl(record: CapturedApiRecord): string {
+export function generateCurl(record: CapturedApiRecord, opts: CodegenOptions = {}): string {
+  const redactSensitive = opts.redactSensitive ?? true;
   const method = record.method.toUpperCase();
   const lines: string[] = [`curl -X ${method} ${escapeShellSingleQuote(record.url)}`];
 
-  for (const [k, v] of filterHeaders(record.requestHeaders)) {
+  for (const [k, v] of filterHeaders(record.requestHeaders, redactSensitive)) {
     lines.push(`  -H ${escapeShellSingleQuote(`${k}: ${v}`)}`);
   }
 
@@ -45,9 +104,10 @@ export function generateCurl(record: CapturedApiRecord): string {
   return lines.join(' \\\n');
 }
 
-export function generateFetchTs(record: CapturedApiRecord): string {
+export function generateFetchTs(record: CapturedApiRecord, opts: CodegenOptions = {}): string {
+  const redactSensitive = opts.redactSensitive ?? true;
   const method = record.method.toUpperCase();
-  const headers = filterHeaders(record.requestHeaders);
+  const headers = filterHeaders(record.requestHeaders, redactSensitive);
   const hasHeaders = headers.length > 0;
   const hasBody = Boolean(record.requestBody && method !== 'GET' && method !== 'HEAD');
 
@@ -75,9 +135,10 @@ export function generateFetchTs(record: CapturedApiRecord): string {
   ].join('\n');
 }
 
-export function generatePythonRequests(record: CapturedApiRecord): string {
+export function generatePythonRequests(record: CapturedApiRecord, opts: CodegenOptions = {}): string {
+  const redactSensitive = opts.redactSensitive ?? true;
   const method = record.method.toUpperCase();
-  const headers = filterHeaders(record.requestHeaders);
+  const headers = filterHeaders(record.requestHeaders, redactSensitive);
   const lines: string[] = ['import requests', ''];
 
   lines.push(`url = ${JSON.stringify(record.url)}`);

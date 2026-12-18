@@ -75,4 +75,26 @@ describe('ssrScanner', () => {
       delete win.__next_f;
     }
   });
+
+  it('scans window.__pinia and script[data-target$=".embeddedData"] payloads', () => {
+    document.body.innerHTML = `
+      <script type="application/json" data-target="react-app.embeddedData">{"payload":{"repo":{"name":"react","stars":230412}}}</script>
+    `;
+    const win = window as unknown as Record<string, unknown>;
+    win.__pinia = { feed: { count: 42 } };
+
+    try {
+      const payloads = scanSsrPayloads(window, document);
+      const gh = payloads.find(
+        (p) => p.sourceName === 'script[data-target="react-app.embeddedData"]',
+      );
+      expect(gh?.data).toEqual({ payload: { repo: { name: 'react', stars: 230412 } } });
+
+      const pinia = payloads.find((p) => p.sourceName === 'window.__pinia');
+      expect(pinia?.data).toEqual({ feed: { count: 42 } });
+    } finally {
+      delete win.__pinia;
+      document.body.innerHTML = '';
+    }
+  });
 });

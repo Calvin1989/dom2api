@@ -107,25 +107,42 @@ function extractCardContextText(el: Element, ownFullLength: number): string {
 
 function createElementSnapshot(el: Element): ElementSnapshot {
   const htmlEl = el as HTMLElement;
-  const img = el.tagName === 'IMG' ? (el as HTMLImageElement) : el.querySelector('img');
-  const anchor = el.tagName === 'A' ? (el as HTMLAnchorElement) : el.closest('a');
-  const input =
-    el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
   const textContent = (htmlEl.innerText ?? el.textContent ?? '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 280);
+  const ownText = getDirectText(el).slice(0, 240);
+  const img = el.tagName === 'IMG' ? (el as HTMLImageElement) : el.querySelector('img');
+  const input =
+    el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
+  // Only inherit closest <a> href when clicking the <a> itself or a non-text element (e.g. <img> / icon) inside it,
+  // so clicking a price/date/title child inside a card-wrapping <a> traces that child's value instead of the link URL.
+  const anchor =
+    el.tagName === 'A'
+      ? (el as HTMLAnchorElement)
+      : !ownText && !textContent
+        ? el.closest('a')
+        : null;
+  const shadowText = el.shadowRoot
+    ? (el.shadowRoot.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 240)
+    : '';
+  const timeEl = el.matches('time, relative-time, local-time')
+    ? el
+    : el.closest('time, relative-time, local-time');
+  const datetime = timeEl?.getAttribute('datetime')?.trim() || '';
 
   return {
     tagName: el.tagName,
     selector: buildShortSelector(el),
-    ownText: getDirectText(el).slice(0, 240),
+    ownText,
     textContent,
     contextText: extractCardContextText(el, textContent.length),
     imgSrc: img ? img.currentSrc || img.getAttribute('src') || '' : '',
     href: anchor ? anchor.getAttribute('href') || anchor.href || '' : '',
     inputValue: input ? input.value.slice(0, 240) : '',
     ariaLabel: el.getAttribute('aria-label') ?? el.getAttribute('title') ?? '',
+    ...(datetime ? { datetime } : {}),
+    ...(shadowText ? { shadowText } : {}),
   };
 }
 

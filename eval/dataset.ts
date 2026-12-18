@@ -15,6 +15,7 @@ export interface BenchmarkCase {
     | 'disambiguation'
     | 'graphql'
     | 'ssr'
+    | 'duration'
     | 'direct-value'
     | 'negative-control';
   description: string;
@@ -613,6 +614,520 @@ export const BENCHMARK_SCENARIOS: BenchmarkScenario[] = [
         },
         expectedApiId: null,
         expectedPaths: [],
+      },
+    ],
+  },
+  {
+    name: '8. GitHub Repo View (Embedded SSR + <relative-time> + Rounded Stars)',
+    records: [
+      makeRec(
+        'gh-app-ssr',
+        'script[data-target="react-app.embeddedData"]',
+        {
+          payload: {
+            codeViewRepoRoute: {
+              repo: {
+                name: 'react',
+                ownerLogin: 'facebook',
+                stargazerCount: 230412,
+                forkCount: 47521,
+              },
+            },
+          },
+        },
+        { method: 'SSR', source: 'ssr', ssrSource: 'script[data-target="react-app.embeddedData"]' },
+      ),
+      makeRec('gh-tree-info', '/facebook/react/tree-commit-info', {
+        entries: {
+          packages: {
+            shortMessage: 'Fix useTransition batching regression',
+            date: '2026-12-16T23:17:28.000Z',
+          },
+          scripts: {
+            shortMessage: 'Upgrade release workflow',
+            date: '2026-11-05T16:01:55.000Z',
+          },
+          LICENSE: {
+            shortMessage: 'Update copyright year',
+            date: '2025-08-28T22:33:12.000Z',
+          },
+        },
+      }),
+    ],
+    cases: [
+      {
+        id: 'gh-stars-rounded',
+        category: 'shorthand-range',
+        description: 'GitHub rounded star count 230k maps to stargazerCount 230412',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'SPAN',
+          ownText: '230k',
+          textContent: '230k',
+          contextText: 'facebook react Star 230k Fork 47.5k',
+        },
+        expectedApiId: 'gh-app-ssr',
+        expectedPaths: ['$.payload.codeViewRepoRoute.repo.stargazerCount'],
+      },
+      {
+        id: 'gh-forks-rounded',
+        category: 'shorthand-range',
+        description: 'GitHub rounded fork count 47.5k maps to forkCount 47521',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'SPAN',
+          ownText: '47.5k',
+          textContent: '47.5k',
+          contextText: 'facebook react Star 230k Fork 47.5k',
+        },
+        expectedApiId: 'gh-app-ssr',
+        expectedPaths: ['$.payload.codeViewRepoRoute.repo.forkCount'],
+      },
+      {
+        id: 'gh-reltime-shadow-yesterday',
+        category: 'date-time',
+        description: '<relative-time> with shadowText "yesterday" + datetime attribute',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'RELATIVE-TIME',
+          ownText: 'Dec 16, 2026',
+          textContent: 'Dec 16, 2026',
+          shadowText: 'yesterday',
+          datetime: '2026-12-16T23:17:28.000Z',
+          contextText: 'packages Fix useTransition batching regression yesterday',
+        },
+        expectedApiId: 'gh-tree-info',
+        expectedPaths: ['$.entries.packages.date'],
+      },
+      {
+        id: 'gh-reltime-last-month',
+        category: 'date-time',
+        description: 'Natural relative label "last month" without datetime matches Nov 5 entry',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'RELATIVE-TIME',
+          ownText: 'last month',
+          textContent: 'last month',
+          contextText: 'scripts Upgrade release workflow last month',
+        },
+        expectedApiId: 'gh-tree-info',
+        expectedPaths: ['$.entries.scripts.date'],
+      },
+      {
+        id: 'gh-reltime-last-year',
+        category: 'date-time',
+        description: 'Natural relative label "last year" matches 2025-08-28 entry',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'RELATIVE-TIME',
+          ownText: 'last year',
+          textContent: 'last year',
+          contextText: 'LICENSE Update copyright year last year',
+        },
+        expectedApiId: 'gh-tree-info',
+        expectedPaths: ['$.entries.LICENSE.date'],
+      },
+      {
+        id: 'gh-en-month-date',
+        category: 'date-time',
+        description: 'English month-name date "Dec 16, 2026" without datetime matches packages.date',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'SPAN',
+          ownText: 'Dec 16, 2026',
+          textContent: 'Dec 16, 2026',
+          contextText: 'packages Fix useTransition batching regression Dec 16, 2026',
+        },
+        expectedApiId: 'gh-tree-info',
+        expectedPaths: ['$.entries.packages.date'],
+      },
+      {
+        id: 'gh-commit-msg',
+        category: 'exact',
+        description: 'Commit message traces to tree-commit-info',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'A',
+          ownText: 'Fix useTransition batching regression',
+          textContent: 'Fix useTransition batching regression',
+        },
+        expectedApiId: 'gh-tree-info',
+        expectedPaths: ['$.entries.packages.shortMessage'],
+      },
+    ],
+  },
+  {
+    name: '9. Juejin Article Feed (window.__NUXT__ + Rounded k Views + Disambiguation)',
+    records: [
+      makeRec(
+        'juejin-nuxt',
+        'window.__NUXT__',
+        {
+          state: {
+            view: {
+              list: [
+                {
+                  article_id: '74401',
+                  title: 'TypeScript 5.8 类型体操实战',
+                  view_count: 12347,
+                  digg_count: 189,
+                },
+                {
+                  article_id: '74402',
+                  title: 'Vite 8 Rolldown 构建原理拆解',
+                  view_count: 21480,
+                  digg_count: 312,
+                },
+                {
+                  article_id: '74403',
+                  title: 'Chrome MV3 扩展工程化踩坑指南',
+                  view_count: 12190,
+                  digg_count: 189,
+                },
+              ],
+            },
+          },
+        },
+        { method: 'SSR', source: 'ssr', ssrSource: 'window.__NUXT__' },
+      ),
+    ],
+    cases: [
+      {
+        id: 'juejin-title',
+        category: 'ssr',
+        description: 'Article title traces to window.__NUXT__',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'A',
+          ownText: 'Vite 8 Rolldown 构建原理拆解',
+          textContent: 'Vite 8 Rolldown 构建原理拆解',
+        },
+        expectedApiId: 'juejin-nuxt',
+        expectedPaths: ['$.state.view.list[1].title'],
+      },
+      {
+        id: 'juejin-views-rounded-12k',
+        category: 'shorthand-range',
+        description: 'Rounded view count 12k disambiguates to row 2 via Chrome MV3 context',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'SPAN',
+          ownText: '12k',
+          textContent: '12k',
+          contextText: 'Chrome MV3 扩展工程化踩坑指南 12k 189',
+        },
+        expectedApiId: 'juejin-nuxt',
+        expectedPaths: ['$.state.view.list[2].view_count'],
+      },
+      {
+        id: 'juejin-views-21k',
+        category: 'shorthand-range',
+        description: 'Rounded view count 21k maps to 21480',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'SPAN',
+          ownText: '21k',
+          textContent: '21k',
+          contextText: 'Vite 8 Rolldown 构建原理拆解 21k 312',
+        },
+        expectedApiId: 'juejin-nuxt',
+        expectedPaths: ['$.state.view.list[1].view_count'],
+      },
+      {
+        id: 'juejin-likes-disambig',
+        category: 'disambiguation',
+        description: 'Duplicate digg_count 189 disambiguates to row 0 via TypeScript context',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'SPAN',
+          ownText: '189',
+          textContent: '189',
+          contextText: 'TypeScript 5.8 类型体操实战 12k 189',
+        },
+        expectedApiId: 'juejin-nuxt',
+        expectedPaths: ['$.state.view.list[0].digg_count'],
+      },
+    ],
+  },
+  {
+    name: '10. Bilibili Home Feed (Pinia + 万 Views + Duration + Clock Relative + Prose Traps)',
+    records: [
+      makeRec('bili-noise-svg', '/bfs/svg-next/BDC/eye_browse_line/v1.json', {
+        axes: [{ value: { min: 0, max: 2 } }],
+      }),
+      makeRec('bili-noise-gateway', '/x/internal/gaia-gateway/ExClimbCongLing', {
+        code: 0,
+        message: '0',
+      }),
+      makeRec(
+        'bili-pinia',
+        'window.__pinia',
+        {
+          feed: {
+            items: [
+              {
+                bvid: 'BV1xx001',
+                title: '灵笼x逆战未来联动全剧情深度解析',
+                ownerName: '泛式吐槽',
+                stat: { view: 338412, like: 24500 },
+                duration: 549,
+                pubdate: Math.floor((BENCHMARK_NOW_MS - 86_400_000 - 3_600_000) / 1000),
+              },
+              {
+                bvid: 'BV1xx002',
+                title: '证明黎曼猜想的奇才一夜成名',
+                ownerName: '数理小馆',
+                stat: { view: 1586230, like: 91200 },
+                duration: 332,
+                pubdate: Math.floor((BENCHMARK_NOW_MS - 2 * 86_400_000) / 1000),
+              },
+              {
+                bvid: 'BV1xx003',
+                title: '大型纪录片：深度拆解现代芯片制造全流程',
+                ownerName: '硬核研究所',
+                stat: { view: 52000, like: 3100 },
+                duration: 3912,
+                pubdate: Math.floor((BENCHMARK_NOW_MS - 3 * 86_400_000) / 1000),
+              },
+            ],
+          },
+        },
+        { method: 'SSR', source: 'ssr', ssrSource: 'window.__pinia' },
+      ),
+      makeRec('bili-locs', '/x/web-show/res/locs', {
+        data: {
+          '3449': [{ archive: { videos: 11 } }],
+        },
+      }),
+    ],
+    cases: [
+      {
+        id: 'bili-views-wan-1',
+        category: 'shorthand-range',
+        description: 'Bilibili view count 33.8万 maps to 338412',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'SPAN',
+          ownText: '33.8万',
+          textContent: '33.8万',
+          contextText: '灵笼x逆战未来联动全剧情深度解析 泛式吐槽 33.8万 09:09',
+        },
+        expectedApiId: 'bili-pinia',
+        expectedPaths: ['$.feed.items[0].stat.view'],
+      },
+      {
+        id: 'bili-views-wan-2',
+        category: 'shorthand-range',
+        description: 'Bilibili view count 158.6万 maps to 1586230',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'SPAN',
+          ownText: '158.6万',
+          textContent: '158.6万',
+          contextText: '证明黎曼猜想的奇才一夜成名 158.6万 05:32',
+        },
+        expectedApiId: 'bili-pinia',
+        expectedPaths: ['$.feed.items[1].stat.view'],
+      },
+      {
+        id: 'bili-duration-mmss-1',
+        category: 'duration',
+        description: 'Video duration 09:09 maps to duration 549 seconds',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'SPAN',
+          ownText: '09:09',
+          textContent: '09:09',
+          contextText: '灵笼x逆战未来联动全剧情深度解析 33.8万 09:09',
+        },
+        expectedApiId: 'bili-pinia',
+        expectedPaths: ['$.feed.items[0].duration'],
+      },
+      {
+        id: 'bili-duration-mmss-2',
+        category: 'duration',
+        description: 'Video duration 05:32 maps to duration 332 seconds',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'SPAN',
+          ownText: '05:32',
+          textContent: '05:32',
+          contextText: '证明黎曼猜想的奇才一夜成名 05:32',
+        },
+        expectedApiId: 'bili-pinia',
+        expectedPaths: ['$.feed.items[1].duration'],
+      },
+      {
+        id: 'bili-duration-hhmmss',
+        category: 'duration',
+        description: 'Long video duration 1:05:12 maps to 3912 seconds',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'SPAN',
+          ownText: '1:05:12',
+          textContent: '1:05:12',
+          contextText: '大型纪录片：深度拆解现代芯片制造全流程 1:05:12',
+        },
+        expectedApiId: 'bili-pinia',
+        expectedPaths: ['$.feed.items[2].duration'],
+      },
+      {
+        id: 'bili-rel-yesterday-clock',
+        category: 'date-time',
+        description: 'Relative clock "· 昨天 11:00" (UTC 11:00 on Dec 17) matches item 0 pubdate',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'SPAN',
+          ownText: '· 昨天 11:00',
+          textContent: '· 昨天 11:00',
+          contextText: '灵笼x逆战未来联动全剧情深度解析 泛式吐槽 · 昨天 11:00',
+        },
+        expectedApiId: 'bili-pinia',
+        expectedPaths: ['$.feed.items[0].pubdate'],
+      },
+      {
+        id: 'bili-rel-2days-no-false-num',
+        category: 'date-time',
+        description: '"· 2天前" matches item 1 pubdate instead of SVG noise max=2',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'SPAN',
+          ownText: '· 2天前',
+          textContent: '· 2天前',
+          contextText: '证明黎曼猜想的奇才一夜成名 数理小馆 · 2天前',
+        },
+        expectedApiId: 'bili-pinia',
+        expectedPaths: ['$.feed.items[1].pubdate'],
+      },
+      {
+        id: 'bili-trap-headline-num',
+        category: 'negative-control',
+        description: 'Chinese headline with "11天后" must NOT falsely match unrelated videos=11',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'A',
+          ownText: '学校被强拆11天后执法部门撤销“拆除决定”',
+          textContent: '学校被强拆11天后执法部门撤销“拆除决定”',
+        },
+        expectedApiId: null,
+        expectedPaths: [],
+      },
+      {
+        id: 'bili-trap-duration-zero',
+        category: 'negative-control',
+        description: 'Duration "00:59" must NOT falsely match gateway code=0',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'SPAN',
+          ownText: '00:59',
+          textContent: '00:59',
+        },
+        expectedApiId: null,
+        expectedPaths: [],
+      },
+    ],
+  },
+  {
+    name: '11. Dev.to Article Feed (<time datetime>, English Month, Reading Time)',
+    records: [
+      makeRec('devto-feed', '/api/articles', [
+        {
+          id: 210491,
+          title: 'Your Type Is Not Your Contract',
+          published_at: '2026-12-18T08:42:32Z',
+          reading_time_minutes: 12,
+        },
+        {
+          id: 210482,
+          title: 'Zero-Cost Abstractions in TypeScript',
+          published_at: '2026-12-17T14:07:00Z',
+          reading_time_minutes: 9,
+        },
+      ]),
+    ],
+    cases: [
+      {
+        id: 'devto-time-datetime',
+        category: 'date-time',
+        description: '<time datetime="2026-12-18T08:42:32Z">12月18日</time> matches row 0 published_at',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'TIME',
+          ownText: '12月18日',
+          textContent: '12月18日',
+          datetime: '2026-12-18T08:42:32Z',
+          contextText: 'Your Type Is Not Your Contract 12月18日',
+        },
+        expectedApiId: 'devto-feed',
+        expectedPaths: ['$[0].published_at'],
+      },
+      {
+        id: 'devto-en-short-month',
+        category: 'date-time',
+        description: 'Short English date "Dec 17" without year matches row 1 published_at',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'TIME',
+          ownText: 'Dec 17',
+          textContent: 'Dec 17',
+          contextText: 'Zero-Cost Abstractions in TypeScript Dec 17',
+        },
+        expectedApiId: 'devto-feed',
+        expectedPaths: ['$[1].published_at'],
+      },
+      {
+        id: 'devto-today-label',
+        category: 'date-time',
+        description: 'Natural relative label "today" matches row 0 published_at',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'SPAN',
+          ownText: 'today',
+          textContent: 'today',
+          contextText: 'Your Type Is Not Your Contract today',
+        },
+        expectedApiId: 'devto-feed',
+        expectedPaths: ['$[0].published_at'],
+      },
+      {
+        id: 'devto-reading-time',
+        category: 'exact',
+        description: '"12 min read" maps to reading_time_minutes=12',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'SMALL',
+          ownText: '12 min read',
+          textContent: '12 min read',
+          contextText: 'Your Type Is Not Your Contract 12 min read',
+        },
+        expectedApiId: 'devto-feed',
+        expectedPaths: ['$[0].reading_time_minutes'],
+      },
+      {
+        id: 'devto-static-nav',
+        category: 'negative-control',
+        description: 'Static English UI copy "Skip to content" does not match articles API',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'A',
+          ownText: 'Skip to content',
+          textContent: 'Skip to content',
+        },
+        expectedApiId: null,
+        expectedPaths: [],
+      },
+      {
+        id: 'devto-title-exact',
+        category: 'exact',
+        description: 'Article title exact match',
+        mode: 'dom',
+        snapshot: {
+          tagName: 'A',
+          ownText: 'Zero-Cost Abstractions in TypeScript',
+          textContent: 'Zero-Cost Abstractions in TypeScript',
+        },
+        expectedApiId: 'devto-feed',
+        expectedPaths: ['$[1].title'],
       },
     ],
   },

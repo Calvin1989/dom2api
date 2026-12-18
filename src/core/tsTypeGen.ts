@@ -29,9 +29,12 @@ export function inferRootTypeName(pathname: string, operationName?: string): str
     }
   }
 
-  if (pathname.startsWith('script#') || pathname.startsWith('window.')) {
+  if (pathname.startsWith('script#') || pathname.startsWith('script[') || pathname.startsWith('window.')) {
     const cleaned = pathname
-      .replace(/^(script#|window\.)/, '')
+      .replace(/^(script#|script\[[^\]]*\]|window\.)/, (m) => {
+        const attrMatch = m.match(/data-target="([^"]+)"/);
+        return attrMatch?.[1] ?? '';
+      })
       .replace(/^_+/, '')
       .replace(/_+$/, '');
     const pascal = toPascalCase(cleaned);

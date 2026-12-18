@@ -392,4 +392,53 @@ test.describe('DOM2API Chrome Extension E2E', () => {
     await expect(dialog).toContainText('page.route');
     await expect(dialog).toContainText('route.fulfill');
   });
+
+  test('14. captures fetch SSE (text/event-stream) stream and traces streamed text back to $.text', async () => {
+    const { demoPage, panelPage } = await openDemoAndPanel(context, sw, extensionId);
+
+    await demoPage.bringToFront();
+    await demoPage.locator('#trigger-sse').click();
+    await expect(demoPage.locator('#sse-output')).toHaveText('已定位 SSE 流式接口响应！');
+
+    await panelPage.getByRole('tab', { name: /接口/ }).click();
+    await expect(panelPage.getByRole('button', { name: /chat-stream/ })).toBeVisible();
+    await expect(panelPage.getByText('SSE', { exact: true }).first()).toBeVisible();
+
+    await panelPage.getByRole('tab', { name: /查来源/ }).click();
+    await panelPage.getByRole('button', { name: /选取$/ }).click();
+    await demoPage.bringToFront();
+    await demoPage.locator('#sse-output').click();
+
+    await expect(panelPage.getByText('/api/chat-stream').first()).toBeVisible();
+    await expect(panelPage.getByTitle('点击复制 JSONPath：$.text').first()).toBeVisible();
+  });
+
+  test('15. captures same-origin <iframe> fetch, picks element inside iframe, and reverse-highlights across frame', async () => {
+    const { demoPage, panelPage } = await openDemoAndPanel(context, sw, extensionId);
+
+    const frameLoc = demoPage.frameLocator('#demo-iframe');
+    await expect(frameLoc.locator('.iframe-kpi')).toHaveText('42.8%');
+
+    await panelPage.getByRole('tab', { name: /接口/ }).click();
+    await expect(panelPage.getByRole('button', { name: /iframe-metrics/ })).toBeVisible();
+    await expect(panelPage.getByText('iframe', { exact: true }).first()).toBeVisible();
+
+    await panelPage.getByRole('tab', { name: /查来源/ }).click();
+    await panelPage.getByRole('button', { name: /选取$/ }).click();
+    await demoPage.bringToFront();
+    await frameLoc.locator('.iframe-kpi').click();
+
+    await expect(panelPage.getByText('/api/iframe-metrics').first()).toBeVisible();
+    await expect(panelPage.getByText('revenueGrowth').first()).toBeVisible();
+
+    await panelPage.getByRole('button', { name: '页面标出' }).first().click();
+    await expect
+      .poll(async () =>
+        demoPage.evaluate(() => {
+          const root = document.getElementById('dom2api-overlay-root');
+          return root?.shadowRoot?.querySelectorAll('.rev-box').length ?? 0;
+        }),
+      )
+      .toBeGreaterThan(0);
+  });
 });

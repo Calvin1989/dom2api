@@ -102,6 +102,34 @@ describe('reverseHighlight', () => {
     expect(ids).toContain('views');
     expect(ids).toContain('rt');
   });
+
+  it('highlights matching elements inside reachable same-origin <iframe> documents', () => {
+    const leaves = flattenJson('api-iframe', {
+      kpi: '42.8%',
+    });
+
+    const iframe = document.createElement('iframe');
+    document.body.appendChild(iframe);
+    const childDoc = iframe.contentDocument!;
+    childDoc.body.innerHTML = `<span id="child-kpi">42.8%</span>`;
+    const childProto = childDoc.defaultView?.Element.prototype;
+    if (childProto) {
+      vi.spyOn(childProto, 'getBoundingClientRect').mockReturnValue({
+        x: 10,
+        y: 10,
+        width: 120,
+        height: 24,
+        top: 10,
+        left: 10,
+        right: 130,
+        bottom: 34,
+        toJSON: () => ({}),
+      });
+    }
+
+    const matches = findMatchingDomNodes(document, leaves);
+    expect(matches.some((m) => m.element.id === 'child-kpi')).toBe(true);
+  });
 });
 
 describe('filterLeavesByField', () => {

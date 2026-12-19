@@ -343,4 +343,29 @@ describe('ApiIndex.traceValue', () => {
     expect(hits[0]?.jsonPath).toBe('$.item[0].title');
     expect(hits[0]?.confidence).toBe('exact');
   });
+
+  it('indexes records lazily on demand and evicts unindexed records cleanly', () => {
+    const index = new ApiIndex(2);
+    index.addRecord(makeRecord('r1', '/api/1', { label: 'Oldest' }, 1));
+    index.addRecord(makeRecord('r2', '/api/2', { label: 'Second' }, 2));
+    expect(index.getIndexedCount()).toBe(0);
+
+    // Evicts r1 before it is ever flattened
+    index.addRecord(makeRecord('r3', '/api/3', { label: 'Third' }, 3));
+    expect(index.getRecords().map((r) => r.id)).toEqual(['r3', 'r2']);
+    expect(index.getIndexedCount()).toBe(0);
+
+    // getLeavesForApi indexes only the requested record
+    const leaves = index.getLeavesForApi('r2');
+    expect(leaves.some((l) => l.rawValue === 'Second')).toBe(true);
+    expect(index.getIndexedCount()).toBe(1);
+
+    // traceValue / traceElement indexes all remaining pending records
+    const hit = index.traceValue('Third');
+    expect(hit.matches[0]?.apiId).toBe('r3');
+    expect(index.getIndexedCount()).toBe(2);
+
+    index.clear();
+    expect(index.getIndexedCount()).toBe(0);
+  });
 });

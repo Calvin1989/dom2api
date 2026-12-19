@@ -130,6 +130,24 @@ describe('reverseHighlight', () => {
     const matches = findMatchingDomNodes(document, leaves);
     expect(matches.some((m) => m.element.id === 'child-kpi')).toBe(true);
   });
+
+  it('highlights all repeated formatted leaf nodes consistently via fallback cache', () => {
+    const leaves = flattenJson('api-dup', {
+      balanceCents: 258000,
+      matchRate: 0.946,
+    });
+
+    document.body.innerHTML = Array.from(
+      { length: 20 },
+      (_, i) =>
+        `<div class="card"><span class="p" id="p-${i}">¥2,580.00</span><span class="r" id="r-${i}">94.6%</span></div>`,
+    ).join('');
+
+    const matches = findMatchingDomNodes(document, leaves);
+    expect(matches).toHaveLength(40);
+    expect(matches.filter((m) => m.jsonPath === '$.balanceCents')).toHaveLength(20);
+    expect(matches.filter((m) => m.jsonPath === '$.matchRate')).toHaveLength(20);
+  });
 });
 
 describe('filterLeavesByField', () => {

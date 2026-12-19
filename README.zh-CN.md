@@ -22,7 +22,7 @@
   <a href="https://github.com/Calvin1989/dom2api/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Calvin1989/dom2api/ci.yml?branch=main&style=flat-square&label=CI%20%28Unit%20%2B%20Eval%20%2B%20E2E%29" alt="CI" /></a>
   <a href="https://github.com/Calvin1989/dom2api/releases"><img src="https://img.shields.io/github/v/tag/Calvin1989/dom2api?style=flat-square&label=release&color=2563EB" alt="Release" /></a>
   <img src="https://img.shields.io/badge/chrome-Manifest%20V3-4285F4?style=flat-square" alt="Chrome Manifest V3" />
-  <a href="#基准评测与支持边界"><img src="https://img.shields.io/badge/eval%20(52%20cases)-100%25%20Top--1-10B981?style=flat-square" alt="52-Case Eval 100% Top-1" /></a>
+  <a href="#基准评测与支持边界"><img src="https://img.shields.io/badge/blind%20eval%20(26%20cases)-82.6%25%20Top--1-10B981?style=flat-square" alt="Blind Holdout 82.6% Top-1" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/Calvin1989/dom2api?style=flat-square" alt="MIT License" /></a>
 </p>
 
@@ -123,14 +123,26 @@
 
 ## 基准评测与支持边界
 
-### 持续质量验证
+### 持续质量验证与匹配评测
 
 | 检查项 | 命令 | 实测结果 |
 | :--- | :--- | :--- |
 | 类型检查 | `pnpm typecheck` | 通过（`tsc --noEmit` 严格模式） |
 | 单元测试与覆盖率 | `pnpm test:coverage` | **13 个测试文件共 69 条用例**全部通过 · `src/core/` 行覆盖率 **88.2%**、函数覆盖率 **96.15%** |
-| 匹配准确率基准 | `pnpm eval` | **52 条真实场景脱敏样本**（47 正样本 + 5 负对照）· **Top-1 / Top-3 100.0%** · MRR `1.0000` · 负样本误报 **0/5** · 平均 `0.15ms`（P95 `0.55ms`） |
-| 真实浏览器扩展 E2E | `pnpm test:e2e` | **15 条 Playwright MV3 用例**全绿（Fetch、XHR、GraphQL、SSE、SSR、Shadow DOM、同源 `<iframe>`、Mock、MSW/PW 导出、安全脱敏） |
+| 回归基准集 | `pnpm eval` | `eval/dataset.ts` · **52 例**（47 正 + 5 负）· `47/47 (100.0%)` Top-1 · `0/5` 误报 *（防已知模式退化）* |
+| **冻结盲测集（未调参）** | `pnpm eval` | `eval/holdout.ts` · **26 例真实陌生站点**（`crates.io`、`hn.algolia.com`、`modrinth.com`）· **Top-1 `19/23 (82.6%)`** · **Top-3 `20/23 (87.0%)`** · MRR `0.8478` · **误报 `0/3`** |
+| 真实浏览器扩展 E2E | `pnpm test:e2e` | **15 条 Playwright MV3 用例**全绿 |
+
+> **盲测集公开的 4 个失败案例**：SPDX 表达式拆分短词（`"MIT"` vs `"MIT OR Apache-2.0"`）、格式化登录名误碰撞 `name`（`"serde-rs/publish"`）、`slug` 与 `title` 归一化同分排序（Top-3 第 2 位）、搜索接口未返回的组织别名（`"CaffeineMC"`）。完整明细见 **[docs/BENCHMARKS.md](./docs/BENCHMARKS.md)**。
+
+### 宿主页面开销实测（`pnpm perf`，侧边栏关闭常驻态）
+
+| 压测场景 | 长任务 (`>50ms`) | TBT 增量 | JS Heap 增量（GC 后） | Script Duration 增量 |
+| :--- | :---: | ---: | ---: | ---: |
+| **合成重型 SPA**（`3,011` 节点、30 接口 ~613 KB、82 KB SSR、iframe） | `0 → 0` | `0.0 ms` | `+11.72 MB` *（清空请求后 `15.37 → 4.58 MB`）* | `+205.8 ms` *（提前建索引）* |
+| **真实公网站点**（`crates.io/crates/serde`，3 轮中位数） | `0 → 0` | `0.0 ms` | `+0.33 MB` | `+11.5 ms` |
+
+完整压测方法论与后续懒索引优化点见 **[docs/BENCHMARKS.md](./docs/BENCHMARKS.md)**。
 
 ### 捕获支持矩阵
 
@@ -140,7 +152,7 @@
 | 流式 `SSE`（`text/event-stream` & `EventSource`） | ✅ 支持 | 基于 `response.body.tee()` 无损分流解析 OpenAI、Anthropic、Gemini 与通用流块，拼接为 `$.text` |
 | 首屏 SSR / 水合状态 | ✅ 支持 | `__NEXT_DATA__`、`__next_f` RSC、`__NUXT_DATA__`、`__remixContext`、`__INITIAL_STATE__`、`window.__pinia`、`data-target="*.embeddedData"` |
 | Open Shadow DOM 与同源 `<iframe>` | ✅ 支持 | 支持跨帧请求捕获、元素拾取、视口坐标换算高亮与反向标出 |
-| 跨域 `<iframe>`、Closed Shadow DOM、`WebSocket` | ❌ 暂不支持 | 受浏览器同源与沙箱隔离边界限制 |
+| 跨域 `<iframe>`、Closed Shadow DOM、`WebSocket` | ❌ 暂缓 | 保持克制范围，等待真实用户 Issue 再决定是否投入 |
 
 ---
 

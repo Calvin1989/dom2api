@@ -128,7 +128,7 @@
 | Check | Command | Latest Result |
 | :--- | :--- | :--- |
 | Type Check | `pnpm typecheck` | Passed (`tsc --noEmit`, strict mode) |
-| Unit & Coverage | `pnpm test:coverage` | **69 tests across 13 suites** · `88.2%` line coverage · `96.15%` function coverage |
+| Unit & Coverage | `pnpm test:coverage` | **71 tests across 13 suites** · `88.18%` line coverage · `96.29%` function coverage |
 | Regression Suite | `pnpm eval` | `eval/dataset.ts` · **52 cases** (47 pos + 5 neg) · `47/47 (100.0%)` Top-1 · `0/5` FP *(guards known patterns)* |
 | **Frozen Blind Holdout** | `pnpm eval` | `eval/holdout.ts` · **26 unseen real-site cases** (`crates.io`, `hn.algolia.com`, `modrinth.com`) · **`19/23 (82.6%)` Top-1** · **`20/23 (87.0%)` Top-3** · MRR `0.8478` · **`0/3` FP** |
 | Browser Extension E2E | `pnpm test:e2e` | **15 Playwright MV3 tests** passing in Chromium |
@@ -139,10 +139,10 @@
 
 | Workload | Long Tasks (`>50ms`) | TBT Delta | JS Heap Delta (post-GC) | Script Duration Delta |
 | :--- | :---: | ---: | ---: | ---: |
-| **Heavy Synthetic SPA** (`3,011` DOM nodes, 30 APIs ~613 KB, 82 KB SSR, iframe) | `0 → 0` | `0.0 ms` | `+11.72 MB` *(releases `15.37 → 4.58 MB` on Clear)* | `+205.8 ms` *(eager indexing)* |
-| **Live Public Site** (`crates.io/crates/serde`, 3 runs median) | `0 → 0` | `0.0 ms` | `+0.33 MB` | `+11.5 ms` |
+| **Heavy Synthetic SPA** (`3,011` DOM nodes, 30 APIs ~613 KB, 82 KB SSR, iframe) | `0 → 0` | `0.0 ms` | **`+1.75 MB`** *(was `+11.72 MB`, **`-85.1%`**)* | **`+42.5 ms`** *(was `+205.8 ms`, **`-79.3%`**)* |
+| **Live Public Site** (`crates.io/crates/serde`, 3 runs median) | `0 → 0` | `0.0 ms` | `+0.54 MB` | `+13.3 ms` |
 
-See **[docs/BENCHMARKS.md](./docs/BENCHMARKS.md)** for methodology and future optimization opportunities (lazy indexing when panel is closed).
+Lazy indexing in `ApiIndex` eliminated most passive cost on heavy pages (and `fallbackMatchCache` cut 3,011-node reverse-highlight worst-case from `2419.9 ms → 320.6 ms`). Full Before &rarr; After table in **[docs/BENCHMARKS.md](./docs/BENCHMARKS.md)**.
 
 ### Capture Support Matrix
 

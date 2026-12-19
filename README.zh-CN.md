@@ -128,7 +128,7 @@
 | 检查项 | 命令 | 实测结果 |
 | :--- | :--- | :--- |
 | 类型检查 | `pnpm typecheck` | 通过（`tsc --noEmit` 严格模式） |
-| 单元测试与覆盖率 | `pnpm test:coverage` | **13 个测试文件共 69 条用例**全部通过 · `src/core/` 行覆盖率 **88.2%**、函数覆盖率 **96.15%** |
+| 单元测试与覆盖率 | `pnpm test:coverage` | **13 个测试文件共 71 条用例**全部通过 · `src/core/` 行覆盖率 **88.18%**、函数覆盖率 **96.29%** |
 | 回归基准集 | `pnpm eval` | `eval/dataset.ts` · **52 例**（47 正 + 5 负）· `47/47 (100.0%)` Top-1 · `0/5` 误报 *（防已知模式退化）* |
 | **冻结盲测集（未调参）** | `pnpm eval` | `eval/holdout.ts` · **26 例真实陌生站点**（`crates.io`、`hn.algolia.com`、`modrinth.com`）· **Top-1 `19/23 (82.6%)`** · **Top-3 `20/23 (87.0%)`** · MRR `0.8478` · **误报 `0/3`** |
 | 真实浏览器扩展 E2E | `pnpm test:e2e` | **15 条 Playwright MV3 用例**全绿 |
@@ -139,10 +139,10 @@
 
 | 压测场景 | 长任务 (`>50ms`) | TBT 增量 | JS Heap 增量（GC 后） | Script Duration 增量 |
 | :--- | :---: | ---: | ---: | ---: |
-| **合成重型 SPA**（`3,011` 节点、30 接口 ~613 KB、82 KB SSR、iframe） | `0 → 0` | `0.0 ms` | `+11.72 MB` *（清空请求后 `15.37 → 4.58 MB`）* | `+205.8 ms` *（提前建索引）* |
-| **真实公网站点**（`crates.io/crates/serde`，3 轮中位数） | `0 → 0` | `0.0 ms` | `+0.33 MB` | `+11.5 ms` |
+| **合成重型 SPA**（`3,011` 节点、30 接口 ~613 KB、82 KB SSR、iframe） | `0 → 0` | `0.0 ms` | **`+1.75 MB`** *（优化前 `+11.72 MB`，**`-85.1%`**）* | **`+42.5 ms`** *（优化前 `+205.8 ms`，**`-79.3%`**）* |
+| **真实公网站点**（`crates.io/crates/serde`，3 轮中位数） | `0 → 0` | `0.0 ms` | `+0.54 MB` | `+13.3 ms` |
 
-完整压测方法论与后续懒索引优化点见 **[docs/BENCHMARKS.md](./docs/BENCHMARKS.md)**。
+通过 `ApiIndex` 惰性建索引显著压低重型页常驻开销（同时 `fallbackMatchCache` 将 3,011 节点反向标出最坏耗时从 `2419.9 ms → 320.6 ms`）。完整 Before &rarr; After 对比表见 **[docs/BENCHMARKS.md](./docs/BENCHMARKS.md)**。
 
 ### 捕获支持矩阵
 

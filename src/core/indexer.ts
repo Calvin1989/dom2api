@@ -204,6 +204,7 @@ export class ApiIndex {
   private exactMap = new Map<string, JsonLeafEntry[]>();
   private numericMap = new Map<number, JsonLeafEntry[]>();
   private urlMap = new Map<string, JsonLeafEntry[]>();
+  private unindexedIds = new Set<string>();
 
   constructor(maxRecords = 150) {
     this.maxRecords = maxRecords;
@@ -222,7 +223,12 @@ export class ApiIndex {
 
     this.records.push(record);
     this.recordMap.set(record.id, record);
+    // Defer heavy flattening and inverted-index construction until tracing or highlighting runs.
+    this.unindexedIds.add(record.id);
+  }
 
+  private indexRecord(record: CapturedApiRecord): void {
+    this.unindexedIds.delete(record.id);
     const leaves = flattenJson(record.id, record.responseData);
     this.leavesByApi.set(record.id, leaves);
     const tsLeaves: JsonLeafEntry[] = [];
@@ -252,10 +258,31 @@ export class ApiIndex {
     }
   }
 
-  /** Cost is proportional to the removed record's own leaves, not the whole index. */
+  private ensureRecordIndexed(apiId: string): void {
+    if (!this.unindexedIds.has(apiId)) return;
+    const record = this.recordMap.get(apiId);
+    if (!record) {
+      this.unindexedIds.delete(apiId);
+      return;
+    }
+    this.indexRecord(record);
+  }
+
+  private ensureAllIndexed(): void {
+    if (this.unindexedIds.size === 0) return;
+    const pending = [...this.unindexedIds];
+    this.unindexedIds.clear();
+    for (const apiId of pending) {
+      const record = this.recordMap.get(apiId);
+      if (record) this.indexRecord(record);
+    }
+  }
+
+  /** Cost is proportional to the removed record's own leaves, or O(1) if never indexed. */
   private removeRecord(apiId: string): void {
     this.records = this.records.filter((r) => r.id !== apiId);
     this.recordMap.delete(apiId);
+    if (this.unindexedIds.delete(apiId)) return;
     const leaves = this.leavesByApi.get(apiId) ?? [];
     this.leavesByApi.delete(apiId);
     this.timestampLeavesByApi.delete(apiId);
@@ -290,6 +317,11 @@ export class ApiIndex {
     this.exactMap.clear();
     this.numericMap.clear();
     this.urlMap.clear();
+    this.unindexedIds.clear();
+  }
+
+  getIndexedCount(): number {
+    return this.leavesByApi.size;
   }
 
   getRecords(): CapturedApiRecord[] {
@@ -301,11 +333,13 @@ export class ApiIndex {
   }
 
   getLeavesForApi(id: string): JsonLeafEntry[] {
+    this.ensureRecordIndexed(id);
     return this.leavesByApi.get(id) ?? [];
   }
 
   traceElement(snapshot: ElementSnapshot, nowMs = Date.now()): TraceMatch[] {
     if (this.records.length === 0) return [];
+    this.ensureAllIndexed();
 
     const bestByKey = new Map<string, TraceMatch>();
     const totalApis = this.records.length;

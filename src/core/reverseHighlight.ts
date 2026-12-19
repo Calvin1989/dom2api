@@ -15,6 +15,9 @@ export interface DomHighlightMatch {
   textPreview: string;
 }
 
+const MAYBE_DATE_RE =
+  /\d|yesterday|today|last\s+(?:week|month|year)|刚刚|昨天|前天|今天|上周|上个月|去年/i;
+
 export function findMatchingDomNodes(
   root: Document | Element,
   leaves: JsonLeafEntry[],
@@ -67,6 +70,7 @@ export function findMatchingDomNodes(
 
   const results: DomHighlightMatch[] = [];
   const seenElements = new Set<Element>();
+  const fallbackMatchCache = new Map<string, JsonLeafEntry | null>();
 
   function walkRoot(rootNode: Node, ownerDoc: Document): void {
     const walker = ownerDoc.createTreeWalker(rootNode, NodeFilter.SHOW_ELEMENT);
@@ -146,53 +150,67 @@ export function findMatchingDomNodes(
 
         // Fallback: normalized numbers/currency/percentages & date/relative-time on compact leaf text
         if (!matchedLeaf && normFull && normFull.length <= 80 && el.childElementCount === 0) {
-          if (numericLookup.size > 0 && /\d/.test(rawDisplay)) {
-            const candidates = extractNumericCandidates(rawDisplay);
-            for (const cand of candidates) {
-              if (
-                cand.kind === 'exact-num' &&
-                Math.abs(cand.value) <= 10 &&
-                !/[¥$€£,.]/.test(rawDisplay)
-              ) {
-                continue;
-              }
-              const key = Math.round(cand.value * 10000) / 10000;
-              let hit = numericLookup.get(key);
-              if (
-                !hit &&
-                cand.kind === 'scaled' &&
-                cand.rangeMin !== undefined &&
-                cand.rangeMax !== undefined
-              ) {
-                hit = numericLeaves.find(
-                  (leaf) =>
-                    leaf.numericValue !== null &&
-                    leaf.numericValue >= cand.rangeMin! &&
-                    leaf.numericValue <= cand.rangeMax!,
-                );
-              }
-              if (hit) {
-                matchedLeaf = hit;
-                preview = rawDisplay;
-                break;
-              }
+          if (fallbackMatchCache.has(rawDisplay)) {
+            const cached = fallbackMatchCache.get(rawDisplay);
+            if (cached) {
+              matchedLeaf = cached;
+              preview = rawDisplay;
             }
-          }
+          } else {
+            let computedHit: JsonLeafEntry | undefined;
 
-          if (!matchedLeaf && timestampLeaves.length > 0) {
-            const windows = extractDateWindows(rawDisplay, nowMs);
-            if (windows.length > 0) {
-              for (const leaf of timestampLeaves) {
-                if (leaf.timestampMs === null) continue;
-                const hit = windows.some(
-                  (win) => leaf.timestampMs! >= win.startMs && leaf.timestampMs! <= win.endMs,
-                );
+            if (numericLookup.size > 0 && /\d/.test(rawDisplay)) {
+              const candidates = extractNumericCandidates(rawDisplay);
+              for (const cand of candidates) {
+                if (
+                  cand.kind === 'exact-num' &&
+                  Math.abs(cand.value) <= 10 &&
+                  !/[¥$€£,.]/.test(rawDisplay)
+                ) {
+                  continue;
+                }
+                const key = Math.round(cand.value * 10000) / 10000;
+                let hit = numericLookup.get(key);
+                if (
+                  !hit &&
+                  cand.kind === 'scaled' &&
+                  cand.rangeMin !== undefined &&
+                  cand.rangeMax !== undefined
+                ) {
+                  hit = numericLeaves.find(
+                    (leaf) =>
+                      leaf.numericValue !== null &&
+                      leaf.numericValue >= cand.rangeMin! &&
+                      leaf.numericValue <= cand.rangeMax!,
+                  );
+                }
                 if (hit) {
-                  matchedLeaf = leaf;
-                  preview = rawDisplay;
+                  computedHit = hit;
                   break;
                 }
               }
+            }
+
+            if (!computedHit && timestampLeaves.length > 0 && MAYBE_DATE_RE.test(rawDisplay)) {
+              const windows = extractDateWindows(rawDisplay, nowMs);
+              if (windows.length > 0) {
+                for (const leaf of timestampLeaves) {
+                  if (leaf.timestampMs === null) continue;
+                  const hit = windows.some(
+                    (win) => leaf.timestampMs! >= win.startMs && leaf.timestampMs! <= win.endMs,
+                  );
+                  if (hit) {
+                    computedHit = leaf;
+                    break;
+                  }
+                }
+              }
+            }
+
+            fallbackMatchCache.set(rawDisplay, computedHit ?? null);
+            if (computedHit) {
+              matchedLeaf = computedHit;
+              preview = rawDisplay;
             }
           }
         }

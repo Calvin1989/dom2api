@@ -1,6 +1,11 @@
 import { ApiIndex } from '../src/core/indexer';
 import type { ElementSnapshot, TraceMatch } from '../src/core/types';
-import { BENCHMARK_NOW_MS, BENCHMARK_SCENARIOS, type BenchmarkCase } from './dataset';
+import {
+  BENCHMARK_NOW_MS,
+  BENCHMARK_SCENARIOS,
+  type BenchmarkCase,
+  type BenchmarkScenario,
+} from './dataset';
 
 export interface MissedCase {
   id: string;
@@ -50,7 +55,10 @@ function matchesExpected(match: TraceMatch, c: BenchmarkCase): boolean {
   return match.apiId === c.expectedApiId && c.expectedPaths.includes(match.jsonPath);
 }
 
-export function runMatchingBenchmark(): BenchmarkSummary {
+export function runMatchingBenchmark(
+  scenarios: BenchmarkScenario[] = BENCHMARK_SCENARIOS,
+  nowMs = BENCHMARK_NOW_MS,
+): BenchmarkSummary {
   let totalCases = 0;
   let positiveCases = 0;
   let negativeCases = 0;
@@ -62,7 +70,7 @@ export function runMatchingBenchmark(): BenchmarkSummary {
   const byCategory: Record<string, CategoryStats> = {};
   const misses: MissedCase[] = [];
 
-  for (const scenario of BENCHMARK_SCENARIOS) {
+  for (const scenario of scenarios) {
     const index = new ApiIndex(150);
     for (const rec of scenario.records) {
       index.addRecord(rec);
@@ -76,8 +84,8 @@ export function runMatchingBenchmark(): BenchmarkSummary {
       const t0 = performance.now();
       const matches =
         c.mode === 'value'
-          ? index.traceValue(c.query ?? '', BENCHMARK_NOW_MS).matches
-          : index.traceElement(makeSnapshot(c.snapshot), BENCHMARK_NOW_MS);
+          ? index.traceValue(c.query ?? '', nowMs).matches
+          : index.traceElement(makeSnapshot(c.snapshot), nowMs);
       latencies.push(performance.now() - t0);
 
       if (c.expectedApiId === null) {
@@ -158,10 +166,13 @@ export function runMatchingBenchmark(): BenchmarkSummary {
   };
 }
 
-export function formatBenchmarkReport(summary: BenchmarkSummary): string {
+export function formatBenchmarkReport(
+  summary: BenchmarkSummary,
+  title = 'DOM2API Matching Benchmark Report',
+): string {
   const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
   const lines: string[] = [
-    '=== DOM2API Matching Benchmark Report ===',
+    `=== ${title} ===`,
     `Total cases: ${summary.totalCases} (Positive: ${summary.positiveCases}, Negative controls: ${summary.negativeCases})`,
     `Top-1 Accuracy: ${summary.top1Hits}/${summary.positiveCases} (${pct(summary.top1Rate)})`,
     `Top-3 Accuracy: ${summary.top3Hits}/${summary.positiveCases} (${pct(summary.top3Rate)})`,

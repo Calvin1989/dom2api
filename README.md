@@ -22,7 +22,7 @@
   <a href="https://github.com/Calvin1989/dom2api/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Calvin1989/dom2api/ci.yml?branch=main&style=flat-square&label=CI%20%28Unit%20%2B%20Eval%20%2B%20E2E%29" alt="CI" /></a>
   <a href="https://github.com/Calvin1989/dom2api/releases"><img src="https://img.shields.io/github/v/tag/Calvin1989/dom2api?style=flat-square&label=release&color=2563EB" alt="Release" /></a>
   <img src="https://img.shields.io/badge/chrome-Manifest%20V3-4285F4?style=flat-square" alt="Chrome Manifest V3" />
-  <a href="#benchmarks--support"><img src="https://img.shields.io/badge/eval%20(52%20cases)-100%25%20Top--1-10B981?style=flat-square" alt="52-Case Eval 100% Top-1" /></a>
+  <a href="#benchmarks--support"><img src="https://img.shields.io/badge/blind%20eval%20(26%20cases)-82.6%25%20Top--1-10B981?style=flat-square" alt="Blind Holdout 82.6% Top-1" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/Calvin1989/dom2api?style=flat-square" alt="MIT License" /></a>
 </p>
 
@@ -123,14 +123,26 @@
 
 ## Benchmarks & Support
 
-### Continuous Verification
+### Continuous Verification & Benchmarks
 
 | Check | Command | Latest Result |
 | :--- | :--- | :--- |
 | Type Check | `pnpm typecheck` | Passed (`tsc --noEmit`, strict mode) |
 | Unit & Coverage | `pnpm test:coverage` | **69 tests across 13 suites** · `88.2%` line coverage · `96.15%` function coverage |
-| Matching Benchmark | `pnpm eval` | **52 real-site cases** (47 positive + 5 negative) · **100.0% Top-1 / Top-3** · MRR `1.0000` · **0/5 FP** · `0.15ms` avg (`0.55ms` p95) |
-| Browser Extension E2E | `pnpm test:e2e` | **15 Playwright MV3 tests** passing in Chromium (Fetch, XHR, GraphQL, SSE, SSR, Shadow DOM, `<iframe>`, Mock, MSW/PW Export, Security) |
+| Regression Suite | `pnpm eval` | `eval/dataset.ts` · **52 cases** (47 pos + 5 neg) · `47/47 (100.0%)` Top-1 · `0/5` FP *(guards known patterns)* |
+| **Frozen Blind Holdout** | `pnpm eval` | `eval/holdout.ts` · **26 unseen real-site cases** (`crates.io`, `hn.algolia.com`, `modrinth.com`) · **`19/23 (82.6%)` Top-1** · **`20/23 (87.0%)` Top-3** · MRR `0.8478` · **`0/3` FP** |
+| Browser Extension E2E | `pnpm test:e2e` | **15 Playwright MV3 tests** passing in Chromium |
+
+> **Known Blind-Holdout Failure Modes** (un-tuned, 4 misses): split SPDX tokens (`"MIT"` vs `"MIT OR Apache-2.0"`), formatted org login collision (`"serde-rs/publish"` → `name`), `slug` vs `title` exact tie-breaking (`rank=2`), and display aliases absent from the search API (`"CaffeineMC"`). Full breakdown in **[docs/BENCHMARKS.md](./docs/BENCHMARKS.md)**.
+
+### Host-Page Overhead (`pnpm perf`, Panel Closed)
+
+| Workload | Long Tasks (`>50ms`) | TBT Delta | JS Heap Delta (post-GC) | Script Duration Delta |
+| :--- | :---: | ---: | ---: | ---: |
+| **Heavy Synthetic SPA** (`3,011` DOM nodes, 30 APIs ~613 KB, 82 KB SSR, iframe) | `0 → 0` | `0.0 ms` | `+11.72 MB` *(releases `15.37 → 4.58 MB` on Clear)* | `+205.8 ms` *(eager indexing)* |
+| **Live Public Site** (`crates.io/crates/serde`, 3 runs median) | `0 → 0` | `0.0 ms` | `+0.33 MB` | `+11.5 ms` |
+
+See **[docs/BENCHMARKS.md](./docs/BENCHMARKS.md)** for methodology and future optimization opportunities (lazy indexing when panel is closed).
 
 ### Capture Support Matrix
 
@@ -140,7 +152,7 @@
 | Streaming `SSE` (`text/event-stream` & `EventSource`) | ✅ Supported | Non-destructive `response.body.tee()` stream capture parsing OpenAI, Anthropic, Gemini & generic chunks into `$.text` |
 | SSR / Hydration State | ✅ Supported | `__NEXT_DATA__`, `__next_f` RSC, `__NUXT_DATA__`, `__remixContext`, `__INITIAL_STATE__`, `window.__pinia`, `data-target="*.embeddedData"` |
 | Open Shadow DOM & Same-Origin `<iframe>` | ✅ Supported | Full request capture, element picking, coordinate-translated hover & reverse highlighting |
-| Cross-Origin `<iframe>`, Closed Shadow DOM, `WebSocket` | ❌ Unsupported | Intentionally excluded by browser same-origin / isolation boundaries |
+| Cross-Origin `<iframe>`, Closed Shadow DOM, `WebSocket` | ❌ Deferred | Intentionally out of scope until real user issues justify complexity |
 
 ---
 
